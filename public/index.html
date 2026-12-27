@@ -75,51 +75,7 @@
 
     main {
       flex: 1;
-      padding: 4rem 0 3rem;
-    }
-
-    h1 {
-      font-family: var(--font-serif);
-      font-size: clamp(2.1rem, 4.5vw, 3rem);
-      line-height: 1.15;
-      font-weight: 700;
-      letter-spacing: -0.02em;
-      margin: 0 0 1rem;
-      overflow-wrap: break-word;
-      min-width: 0;
-    }
-
-    .lead {
-      font-size: 1.1rem;
-      color: var(--muted);
-      margin: 0 0 2rem;
-      max-width: 58ch;
-    }
-
-    .actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      margin-bottom: 3rem;
-    }
-
-    .btn-primary {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      padding: 0.75rem 1.25rem;
-      border-radius: var(--radius);
-      background-color: var(--accent);
-      color: var(--accent-ink);
-      font-weight: 600;
-      font-size: 0.95rem;
-      text-decoration: none;
-      border: 1px solid transparent;
-      transition: background-color 150ms ease;
-    }
-
-    .btn-primary:hover {
-      background-color: var(--accent-hover);
+      padding: 2rem 0 3rem;
     }
 
     .details {
@@ -176,13 +132,7 @@
       }
 
       main {
-        padding-top: 2.5rem;
-      }
-    }
-
-    @media (prefers-reduced-motion: reduce) {
-      .btn-primary {
-        transition: none;
+        padding-top: 1.5rem;
       }
     }
   </style>
@@ -195,15 +145,6 @@
     </header>
 
     <main>
-      <h1>Timed cognitive practice, without exposing the question bank.</h1>
-      <p class="lead">
-        This starter site verifies GitHub Pages deployment for a 50-question, 4-option Wonderlic-style practice app.
-      </p>
-
-      <div class="actions">
-        <a class="btn-primary" href="https://github.com/pheonixsabit/wonderlic-test">View repository</a>
-      </div>
-
       <section class="details" aria-label="Planned test structure">
         <div>
           <span class="detail-label">Exam format</span>
