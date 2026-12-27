@@ -1,0 +1,36 @@
+# Master question database (kept strictly local — never commit to GitHub)
+data/master/
+data/private/
+data/*master*
+data/*.db
+data/*.sqlite
+data/*.sqlite3
+data/*.sql
+data/questions.json
+data/questions-full.*
+data/raw/
+private/
+
+# Secrets and Firebase service credentials
+.env
+.env.*
+!.env.example
+*firebase-adminsdk*.json
+serviceAccountKey.json
+.firebase/
+
+# Dependencies & build caches
+node_modules/
+__pycache__/
+*.pyc
+.venv/
+dist/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Local project logs
+thinking.md
+changelog.md
