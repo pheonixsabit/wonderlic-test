@@ -1,0 +1,1115 @@
+import { loadCatalog, loadExamPack } from "./data-client.js";
+
+const HISTORY_KEY = "wonderlic_practice_history_v1";
+const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
+const CATEGORY_LABELS = {
+  verbal: "Verbal",
+  numerical: "Numerical",
+  logic: "Logic",
+  clerical: "Clerical",
+  spatial: "Spatial",
+  general: "General",
+};
+
+const MODES = {
+  full: {
+    id: "full",
+    label: "Timed Test",
+    meta: "Full pace (12 min for 50)",
+    defaultLimit: 50,
+    secondsPerQuestion: 14.4,
+    instantFeedback: false,
+  },
+  sprint: {
+    id: "sprint",
+    label: "Quick Sprint",
+    meta: "Up to 10 questions, timed",
+    defaultLimit: 10,
+    secondsPerQuestion: 14.4,
+    instantFeedback: false,
+  },
+  drill: {
+    id: "drill",
+    label: "Category Drill",
+    meta: "Untimed with instant feedback",
+    defaultLimit: 10,
+    secondsPerQuestion: 0,
+    instantFeedback: true,
+  },
+};
+
+const state = {
+  route: "practice",
+  catalog: null,
+  catalogLoading: true,
+  catalogError: null,
+
+  mode: "full",
+  selectedCategory: "all",
+  selectedPackId: "pack_001",
+
+  // Active exam state
+  session: null,
+  timerId: null,
+  questionStartedAt: 0,
+  showFinishConfirm: false,
+  showNavigator: false,
+  startError: null,
+  starting: false,
+
+  // Results state
+  lastResult: null,
+  reviewFilter: "all",
+  confirmClearHistory: false,
+};
+
+const root = document.getElementById("app-root");
+const navPractice = document.getElementById("nav-practice");
+const navHistory = document.getElementById("nav-history");
+const sessionPill = document.getElementById("session-pill");
+
+function el(tag, attrs = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k === "className") node.className = v;
+    else if (k === "textContent") node.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else if (v === true) {
+      node.setAttribute(k, "");
+    } else {
+      node.setAttribute(k, String(v));
+    }
+  }
+  for (const child of children) {
+    if (child === null || child === undefined || child === false) continue;
+    if (Array.isArray(child)) {
+      for (const c of child) {
+        if (c !== null && c !== undefined && c !== false) {
+          node.append(typeof c === "string" ? document.createTextNode(c) : c);
+        }
+      }
+    } else {
+      node.append(typeof child === "string" ? document.createTextNode(child) : child);
+    }
+  }
+  return node;
+}
+
+function formatClock(totalSeconds) {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const mins = Math.floor(s / 60);
+  const secs = s % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function formatPace(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "0.0 s";
+  return `${seconds.toFixed(1)} s`;
+}
+
+function catLabel(cat) {
+  return CATEGORY_LABELS[cat] || (cat ? cat.charAt(0).toUpperCase() + cat.slice(1) : "General");
+}
+
+function packLabel(packId, index) {
+  return `Practice Set ${index + 1}`;
+}
+
+function readHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveHistory(items) {
+  try {
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 50)));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+function stopTimer() {
+  if (state.timerId !== null) {
+    clearInterval(state.timerId);
+    state.timerId = null;
+  }
+}
+
+function recordCurrentQuestionTime() {
+  const sess = state.session;
+  if (!sess) return;
+  const now = Date.now();
+  const elapsedSec = Math.max(0, (now - state.questionStartedAt) / 1000);
+  const q = sess.questions[sess.currentIdx];
+  if (q) {
+    sess.times[q.id] = (sess.times[q.id] || 0) + elapsedSec;
+  }
+  state.questionStartedAt = now;
+}
+
+function updateHeader() {
+  const activeExam = state.route === "exam" && state.session;
+  navPractice.classList.toggle("is-active", state.route === "practice" || state.route === "exam" || state.route === "results");
+  navHistory.classList.toggle("is-active", state.route === "history");
+  if (activeExam) {
+    const sess = state.session;
+    const text = sess.timeLimitSec > 0
+      ? formatClock(sess.timeRemainingSec)
+      : `${sess.currentIdx + 1}/${sess.questions.length}`;
+    sessionPill.textContent = text;
+    sessionPill.hidden = false;
+  } else {
+    sessionPill.hidden = true;
+  }
+}
+
+function computePlannedCount() {
+  const cat = state.catalog;
+  if (!cat) return 0;
+  const availableTotal = state.selectedCategory === "all"
+    ? (cat.source === "local" ? cat.totalVerified : Math.min(cat.packSize, cat.totalVerified))
+    : (cat.categories[state.selectedCategory] || 0);
+  const modeCfg = MODES[state.mode];
+  return Math.max(1, Math.min(modeCfg.defaultLimit, availableTotal));
+}
+
+function computePlannedSeconds(count) {
+  const modeCfg = MODES[state.mode];
+  if (modeCfg.secondsPerQuestion <= 0) return 0;
+  if (state.mode === "full" && count === 50) return 720;
+  return Math.round(count * modeCfg.secondsPerQuestion);
+}
+
+async function initCatalog() {
+  state.catalogLoading = true;
+  state.catalogError = null;
+  render();
+  try {
+    const cat = await loadCatalog();
+    state.catalog = cat;
+    if (cat.packIds.length > 0 && !cat.packIds.includes(state.selectedPackId)) {
+      state.selectedPackId = cat.packIds[0];
+    }
+    state.catalogLoading = false;
+  } catch (err) {
+    state.catalogError = err?.message || "Unable to load practice sets right now.";
+    state.catalogLoading = false;
+  }
+  render();
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+async function startCustomQuestions(questions, modeId, label) {
+  const modeCfg = MODES[modeId] || MODES.drill;
+  const count = questions.length;
+  const timeLimitSec = modeCfg.secondsPerQuestion > 0 ? Math.round(count * modeCfg.secondsPerQuestion) : 0;
+  stopTimer();
+  state.session = {
+    mode: modeId,
+    label,
+    instantFeedback: modeCfg.instantFeedback,
+    questions,
+    currentIdx: 0,
+    answers: {},
+    flagged: new Set(),
+    times: {},
+    timeLimitSec,
+    timeRemainingSec: timeLimitSec,
+    startedAt: Date.now(),
+  };
+  state.showFinishConfirm = false;
+  state.showNavigator = false;
+  state.questionStartedAt = Date.now();
+  state.route = "exam";
+  if (timeLimitSec > 0) {
+    state.timerId = setInterval(() => {
+      if (!state.session) {
+        stopTimer();
+        return;
+      }
+      state.session.timeRemainingSec = Math.max(0, state.session.timeRemainingSec - 1);
+      const pill = document.getElementById("exam-timer");
+      if (pill) pill.textContent = formatClock(state.session.timeRemainingSec);
+      sessionPill.textContent = formatClock(state.session.timeRemainingSec);
+      if (state.session.timeRemainingSec <= 0) {
+        finishExam();
+      }
+    }, 1000);
+  }
+  render();
+  window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+async function startSession() {
+  if (!state.catalog || state.starting) return;
+  state.starting = true;
+  state.startError = null;
+  render();
+
+  try {
+    const packIds = state.catalog.packIds;
+    let pool = [];
+    if (state.selectedCategory === "all") {
+      const pack = await loadExamPack(state.selectedPackId || packIds[0]);
+      pool = [...pack.questions];
+    } else {
+      // Load selected pack first; if we need more items in a category, pull additional packs
+      const orderedIds = [
+        state.selectedPackId,
+        ...packIds.filter((id) => id !== state.selectedPackId),
+      ];
+      for (const pid of orderedIds) {
+        const pack = await loadExamPack(pid);
+        pool.push(...pack.questions.filter((q) => q.c === state.selectedCategory));
+        if (pool.length >= MODES[state.mode].defaultLimit) break;
+      }
+    }
+
+    if (pool.length === 0) {
+      throw new Error("No questions matched that selection. Try choosing all categories.");
+    }
+
+    const limit = MODES[state.mode].defaultLimit;
+    let chosen = pool;
+    if (state.mode === "sprint" || state.mode === "drill") {
+      chosen = shuffleArray(pool).slice(0, limit);
+    } else {
+      chosen = pool.slice(0, limit);
+    }
+
+    const label = state.selectedCategory === "all"
+      ? MODES[state.mode].label
+      : `${MODES[state.mode].label}: ${catLabel(state.selectedCategory)}`;
+
+    state.starting = false;
+    await startCustomQuestions(chosen, state.mode, label);
+  } catch (err) {
+    state.starting = false;
+    state.startError = err?.message || "Could not start the test. Please try again.";
+    render();
+  }
+}
+
+function finishExam() {
+  const sess = state.session;
+  if (!sess) return;
+  recordCurrentQuestionTime();
+  stopTimer();
+
+  const total = sess.questions.length;
+  let correct = 0;
+  let answered = 0;
+  const byCat = {};
+  const missedQuestions = [];
+
+  for (const q of sess.questions) {
+    if (!byCat[q.c]) {
+      byCat[q.c] = { total: 0, correct: 0, timeSec: 0 };
+    }
+    byCat[q.c].total += 1;
+    byCat[q.c].timeSec += sess.times[q.id] || 0;
+
+    const choice = sess.answers[q.id];
+    if (typeof choice === "number") {
+      answered += 1;
+      if (choice === q.a) {
+        correct += 1;
+        byCat[q.c].correct += 1;
+      } else {
+        missedQuestions.push(q);
+      }
+    } else {
+      missedQuestions.push(q);
+    }
+  }
+
+  const elapsedSec = sess.timeLimitSec > 0
+    ? Math.max(1, sess.timeLimitSec - sess.timeRemainingSec)
+    : Math.max(1, Math.round((Date.now() - sess.startedAt) / 1000));
+  const scaledScore = Math.round((correct / total) * 50);
+
+  const result = {
+    id: `${Date.now()}`,
+    completedAt: new Date().toISOString(),
+    label: sess.label,
+    mode: sess.mode,
+    total,
+    answered,
+    correct,
+    scaledScore,
+    elapsedSec,
+    avgPaceSec: elapsedSec / total,
+    byCat,
+    missedQuestions,
+    reviewItems: sess.questions.map((q) => ({
+      ...q,
+      userAnswer: typeof sess.answers[q.id] === "number" ? sess.answers[q.id] : null,
+      flagged: sess.flagged.has(q.id),
+      isCorrect: sess.answers[q.id] === q.a,
+    })),
+  };
+
+  const history = readHistory();
+  history.unshift({
+    id: result.id,
+    completedAt: result.completedAt,
+    label: result.label,
+    correct: result.correct,
+    total: result.total,
+    scaledScore: result.scaledScore,
+    elapsedSec: result.elapsedSec,
+  });
+  saveHistory(history);
+
+  state.session = null;
+  state.showFinishConfirm = false;
+  state.lastResult = result;
+  state.reviewFilter = "all";
+  state.route = "results";
+  render();
+  window.scrollTo({ top: 0, behavior: "auto" });
+}
+
+function selectOption(optIndex) {
+  const sess = state.session;
+  if (!sess) return;
+  const q = sess.questions[sess.currentIdx];
+  if (!q || optIndex < 0 || optIndex >= q.o.length) return;
+  if (sess.instantFeedback && typeof sess.answers[q.id] === "number") return;
+  sess.answers[q.id] = optIndex;
+  render();
+}
+
+function goToQuestion(idx) {
+  const sess = state.session;
+  if (!sess || idx < 0 || idx >= sess.questions.length) return;
+  recordCurrentQuestionTime();
+  sess.currentIdx = idx;
+  state.showFinishConfirm = false;
+  render();
+}
+
+function toggleFlag() {
+  const sess = state.session;
+  if (!sess) return;
+  const q = sess.questions[sess.currentIdx];
+  if (!q) return;
+  if (sess.flagged.has(q.id)) sess.flagged.delete(q.id);
+  else sess.flagged.add(q.id);
+  render();
+}
+
+function requestFinish() {
+  const sess = state.session;
+  if (!sess) return;
+  const unanswered = sess.questions.filter((q) => typeof sess.answers[q.id] !== "number").length;
+  if (unanswered > 0 && !state.showFinishConfirm) {
+    state.showFinishConfirm = true;
+    render();
+    return;
+  }
+  finishExam();
+}
+
+function renderLoading() {
+  return el(
+    "div",
+    { className: "tray", "aria-busy": "true", "aria-label": "Loading practice sets" },
+    el("div", { className: "skeleton skeleton-title" }),
+    el("div", { className: "skeleton skeleton-row" }),
+    el("div", { className: "skeleton skeleton-row" }),
+    el("div", { className: "skeleton skeleton-row" })
+  );
+}
+
+function renderLauncher() {
+  const head = el(
+    "div",
+    { className: "view-head" },
+    el("h1", { textContent: "Wonderlic practice test" }),
+    el("p", { textContent: "Sharpen mental speed across verbal, math, logic, clerical, and spatial questions." })
+  );
+
+  if (state.catalogLoading) {
+    return el("div", {}, head, renderLoading());
+  }
+
+  if (state.catalogError) {
+    return el(
+      "div",
+      {},
+      head,
+      el(
+        "div",
+        { className: "banner", role: "alert" },
+        el("span", {}, el("strong", { textContent: "Could not load questions. " }), state.catalogError),
+        el("button", { type: "button", className: "btn", onClick: initCatalog }, "Retry")
+      )
+    );
+  }
+
+  const cat = state.catalog;
+  const modeCards = Object.values(MODES).map((m) =>
+    el(
+      "button",
+      {
+        type: "button",
+        role: "radio",
+        "aria-checked": String(state.mode === m.id),
+        className: "mode-key",
+        onClick: () => {
+          state.mode = m.id;
+          state.startError = null;
+          render();
+        },
+      },
+      el("span", { className: "mode-title", textContent: m.label }),
+      el("span", { className: "mode-meta", textContent: m.meta })
+    )
+  );
+
+  const availableCats = Object.keys(cat.categories).sort();
+  const catSelect = el(
+    "select",
+    {
+      id: "category-select",
+      className: "field-select",
+      value: state.selectedCategory,
+      onChange: (e) => {
+        state.selectedCategory = e.target.value;
+        state.startError = null;
+        render();
+      },
+    },
+    el("option", { value: "all", selected: state.selectedCategory === "all", textContent: "All categories" }),
+    ...availableCats.map((c) =>
+      el("option", {
+        value: c,
+        selected: state.selectedCategory === c,
+        textContent: `${catLabel(c)} (${cat.categories[c]})`,
+      })
+    )
+  );
+
+  const packSelect = el(
+    "select",
+    {
+      id: "pack-select",
+      className: "field-select",
+      value: state.selectedPackId,
+      disabled: cat.packIds.length <= 1,
+      onChange: (e) => {
+        state.selectedPackId = e.target.value;
+        render();
+      },
+    },
+    ...cat.packIds.map((pid, idx) =>
+      el("option", {
+        value: pid,
+        selected: state.selectedPackId === pid,
+        textContent: cat.packIds.length === 1 ? "Starter Practice Set" : packLabel(pid, idx),
+      })
+    )
+  );
+
+  const plannedCount = computePlannedCount();
+  const plannedSecs = computePlannedSeconds(plannedCount);
+  const summaryEl = el(
+    "div",
+    { className: "launcher-summary" },
+    el("strong", { textContent: String(plannedCount) }),
+    plannedCount === 1 ? " question · " : " questions · ",
+    el("strong", { textContent: plannedSecs > 0 ? formatClock(plannedSecs) : "Untimed" })
+  );
+
+  const tray = el(
+    "section",
+    { className: "tray", "aria-label": "Test setup" },
+    state.startError
+      ? el(
+          "div",
+          { className: "banner", role: "alert" },
+          el("span", {}, el("strong", { textContent: "Unable to start. " }), state.startError)
+        )
+      : null,
+    el(
+      "div",
+      { className: "config-group" },
+      el("span", { className: "config-label", id: "mode-label", textContent: "Choose a mode" }),
+      el("div", { className: "mode-grid", role: "radiogroup", "aria-labelledby": "mode-label" }, ...modeCards)
+    ),
+    el(
+      "div",
+      { className: "config-row" },
+      el(
+        "div",
+        {},
+        el("label", { className: "config-label", for: "category-select", textContent: "Category" }),
+        catSelect
+      ),
+      el(
+        "div",
+        {},
+        el("label", { className: "config-label", for: "pack-select", textContent: "Practice set" }),
+        packSelect
+      )
+    ),
+    el(
+      "div",
+      { className: "launcher-footer" },
+      summaryEl,
+      el(
+        "button",
+        {
+          type: "button",
+          className: "btn btn-primary",
+          disabled: state.starting,
+          onClick: startSession,
+        },
+        state.starting ? "Loading questions…" : "Start test"
+      )
+    )
+  );
+
+  const rules = el(
+    "dl",
+    { className: "rules-strip" },
+    el("div", {}, el("dt", { textContent: "No calculator" }), el("dd", { textContent: "Use scratch paper and mental math to match real exam pace." })),
+    el("div", {}, el("dt", { textContent: "No guessing penalty" }), el("dd", { textContent: "Only correct answers count, so answer every question before time runs out." })),
+    el("div", {}, el("dt", { textContent: "Keyboard ready" }), el("dd", { textContent: "Press 1 to 4 (or A to D) to pick, Enter to advance, and F to flag." }))
+  );
+
+  return el("div", {}, head, tray, rules);
+}
+
+function renderExam() {
+  const sess = state.session;
+  if (!sess) return renderLauncher();
+
+  const q = sess.questions[sess.currentIdx];
+  const total = sess.questions.length;
+  const userChoice = sess.answers[q.id];
+  const hasAnswered = typeof userChoice === "number";
+  const isFlagged = sess.flagged.has(q.id);
+  const ratio = (sess.currentIdx + 1) / total;
+
+  const examBar = el(
+    "div",
+    { className: "exam-bar" },
+    el(
+      "div",
+      { className: "exam-meta" },
+      el("span", {
+        className: "mono-stat",
+        textContent: `${String(sess.currentIdx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`,
+      }),
+      el("span", { className: "cat-tag", textContent: catLabel(q.c) })
+    ),
+    el(
+      "div",
+      { className: "exam-meta" },
+      sess.timeLimitSec > 0
+        ? el("span", {
+            id: "exam-timer",
+            className: "mono-stat",
+            "aria-live": "off",
+            textContent: formatClock(sess.timeRemainingSec),
+          })
+        : el("span", { className: "cat-tag", textContent: "Untimed" }),
+      el(
+        "button",
+        {
+          type: "button",
+          className: `btn ${isFlagged ? "is-flagged" : ""}`,
+          "aria-pressed": String(isFlagged),
+          onClick: toggleFlag,
+        },
+        isFlagged ? "Flagged" : "Flag"
+      )
+    )
+  );
+
+  const progress = el(
+    "div",
+    {
+      className: "progress-track",
+      role: "progressbar",
+      "aria-valuemin": "1",
+      "aria-valuemax": String(total),
+      "aria-valuenow": String(sess.currentIdx + 1),
+      "aria-label": "Question progress",
+    },
+    el("div", { className: "progress-fill", style: `transform: scaleX(${ratio.toFixed(4)})` })
+  );
+
+  const isClericalBlock = q.c === "clerical" && q.q.includes("\n");
+  const promptEl = el("div", {
+    className: `question-prompt ${isClericalBlock ? "is-clerical" : ""}`,
+    textContent: q.q,
+  });
+
+  const optionsList = el(
+    "div",
+    { className: "options-list", role: "group", "aria-label": "Answer choices" },
+    ...q.o.map((optText, idx) => {
+      const classes = ["option-btn"];
+      if (sess.instantFeedback && hasAnswered) {
+        if (idx === q.a) classes.push("is-correct");
+        else if (idx === userChoice) classes.push("is-wrong");
+      } else if (userChoice === idx) {
+        classes.push("is-selected");
+      }
+      return el(
+        "button",
+        {
+          type: "button",
+          className: classes.join(" "),
+          "aria-pressed": String(userChoice === idx),
+          disabled: sess.instantFeedback && hasAnswered,
+          onClick: () => selectOption(idx),
+        },
+        el("span", { className: "option-key", textContent: OPTION_LETTERS[idx] || String(idx + 1) }),
+        el("span", { className: "option-text", textContent: optText })
+      );
+    })
+  );
+
+  const feedbackBox = sess.instantFeedback && hasAnswered
+    ? el(
+        "div",
+        { className: "explanation-box", role: "status" },
+        el("strong", { textContent: userChoice === q.a ? "Correct. " : `Incorrect. Correct answer: ${OPTION_LETTERS[q.a] || q.a + 1}. ` }),
+        q.e || ""
+      )
+    : null;
+
+  const unansweredCount = sess.questions.filter((item) => typeof sess.answers[item.id] !== "number").length;
+  const finishBanner = state.showFinishConfirm
+    ? el(
+        "div",
+        { className: "banner", role: "region", "aria-label": "Confirm finish" },
+        el("span", {}, el("strong", { textContent: `${unansweredCount} unanswered. ` }), "Submit your answers now or keep working?"),
+        el(
+          "div",
+          { className: "banner-actions" },
+          el("button", { type: "button", className: "btn", onClick: () => { state.showFinishConfirm = false; render(); } }, "Keep working"),
+          el("button", { type: "button", className: "btn btn-primary", onClick: finishExam }, "Submit test")
+        )
+      )
+    : null;
+
+  const isLast = sess.currentIdx === total - 1;
+  const controls = el(
+    "div",
+    { className: "exam-controls" },
+    el(
+      "div",
+      { className: "exam-nav-group" },
+      el("button", {
+        type: "button",
+        className: "btn",
+        disabled: sess.currentIdx === 0,
+        onClick: () => goToQuestion(sess.currentIdx - 1),
+      }, "Previous"),
+      el("button", {
+        type: "button",
+        className: "btn btn-ghost",
+        "aria-expanded": String(state.showNavigator),
+        onClick: () => { state.showNavigator = !state.showNavigator; render(); },
+      }, state.showNavigator ? "Hide map" : "Question map")
+    ),
+    el(
+      "div",
+      { className: "exam-nav-group" },
+      isLast
+        ? el("button", { type: "button", className: "btn btn-primary", onClick: requestFinish }, "Finish test")
+        : el("button", { type: "button", className: "btn btn-primary", onClick: () => goToQuestion(sess.currentIdx + 1) }, "Next"),
+      !isLast
+        ? el("button", { type: "button", className: "btn", onClick: requestFinish }, "Finish")
+        : null
+    )
+  );
+
+  const navigator = state.showNavigator
+    ? el(
+        "div",
+        { className: "nav-drawer", "aria-label": "Jump to question" },
+        el(
+          "div",
+          { className: "qgrid" },
+          ...sess.questions.map((item, idx) => {
+            const cls = ["qtile"];
+            if (typeof sess.answers[item.id] === "number") cls.push("is-answered");
+            if (idx === sess.currentIdx) cls.push("is-current");
+            if (sess.flagged.has(item.id)) cls.push("is-flagged");
+            return el(
+              "button",
+              {
+                type: "button",
+                className: cls.join(" "),
+                "aria-label": `Question ${idx + 1}`,
+                onClick: () => goToQuestion(idx),
+              },
+              String(idx + 1)
+            );
+          })
+        )
+      )
+    : null;
+
+  const hint = el("p", {
+    className: "shortcut-hint hide-mobile",
+    textContent: "Keys: 1 to 4 or A to D select an option, Arrow keys move, Enter advances, F flags.",
+  });
+
+  return el(
+    "section",
+    { "aria-label": "Active practice test" },
+    examBar,
+    progress,
+    finishBanner,
+    el("div", { className: "question-sheet" }, promptEl, optionsList, feedbackBox),
+    controls,
+    navigator,
+    hint
+  );
+}
+
+function renderResults() {
+  const res = state.lastResult;
+  if (!res) return renderLauncher();
+
+  const head = el(
+    "div",
+    { className: "view-head" },
+    el("h1", { textContent: "Test results" }),
+    el("p", { textContent: `${res.label}: ${res.correct} of ${res.total} answered correctly.` })
+  );
+
+  const scoreStrip = el(
+    "div",
+    { className: "score-strip" },
+    el("div", {}, el("span", { className: "score-stat-label", textContent: "Raw score" }), el("span", { className: "score-stat-value", textContent: `${res.correct}/${res.total}` })),
+    el("div", {}, el("span", { className: "score-stat-label", textContent: "Projected /50" }), el("span", { className: "score-stat-value", textContent: `${res.scaledScore}` })),
+    el("div", {}, el("span", { className: "score-stat-label", textContent: "Time used" }), el("span", { className: "score-stat-value", textContent: formatClock(res.elapsedSec) })),
+    el("div", {}, el("span", { className: "score-stat-label", textContent: "Avg pace" }), el("span", { className: "score-stat-value", textContent: formatPace(res.avgPaceSec) }))
+  );
+
+  const actions = el(
+    "div",
+    { className: "results-actions" },
+    el("button", {
+      type: "button",
+      className: "btn btn-primary",
+      onClick: () => {
+        state.route = "practice";
+        render();
+      },
+    }, "Take another test"),
+    res.missedQuestions.length > 0
+      ? el("button", {
+          type: "button",
+          className: "btn",
+          onClick: () => startCustomQuestions(res.missedQuestions, "drill", "Retry missed"),
+        }, `Retry missed (${res.missedQuestions.length})`)
+      : null
+  );
+
+  const catRows = Object.entries(res.byCat)
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([c, stats]) =>
+      el(
+        "tr",
+        {},
+        el("td", { textContent: catLabel(c) }),
+        el("td", { className: "num", textContent: `${stats.correct}/${stats.total}` }),
+        el("td", { className: "num", textContent: `${Math.round((stats.correct / stats.total) * 100)}%` }),
+        el("td", { className: "num", textContent: formatPace(stats.timeSec / stats.total) })
+      )
+    );
+
+  const catTable = el(
+    "table",
+    { className: "data-table" },
+    el(
+      "thead",
+      {},
+      el(
+        "tr",
+        {},
+        el("th", { scope: "col", textContent: "Category" }),
+        el("th", { scope: "col", className: "num", textContent: "Score" }),
+        el("th", { scope: "col", className: "num", textContent: "Accuracy" }),
+        el("th", { scope: "col", className: "num", textContent: "Avg pace" })
+      )
+    ),
+    el("tbody", {}, ...catRows)
+  );
+
+  const filters = [
+    ["all", `All (${res.reviewItems.length})`],
+    ["incorrect", `Incorrect (${res.reviewItems.filter((i) => i.userAnswer !== null && !i.isCorrect).length})`],
+    ["unanswered", `Unanswered (${res.reviewItems.filter((i) => i.userAnswer === null).length})`],
+    ["flagged", `Flagged (${res.reviewItems.filter((i) => i.flagged).length})`],
+  ];
+
+  const filterBar = el(
+    "div",
+    { className: "filter-tabs", role: "group", "aria-label": "Filter review" },
+    ...filters.map(([id, label]) =>
+      el("button", {
+        type: "button",
+        className: "filter-tab",
+        "aria-pressed": String(state.reviewFilter === id),
+        onClick: () => {
+          state.reviewFilter = id;
+          render();
+        },
+      }, label)
+    )
+  );
+
+  const filteredItems = res.reviewItems.filter((item) => {
+    if (state.reviewFilter === "incorrect") return item.userAnswer !== null && !item.isCorrect;
+    if (state.reviewFilter === "unanswered") return item.userAnswer === null;
+    if (state.reviewFilter === "flagged") return item.flagged;
+    return true;
+  });
+
+  const reviewList = filteredItems.length === 0
+    ? el("p", { style: "color: var(--color-muted);", textContent: "No questions match this filter." })
+    : el(
+        "div",
+        { className: "review-list" },
+        ...filteredItems.map((item) => {
+          const origIdx = res.reviewItems.indexOf(item) + 1;
+          const statusText = item.userAnswer === null
+            ? "Unanswered"
+            : item.isCorrect
+            ? "Correct"
+            : "Incorrect";
+          const yourAns = item.userAnswer === null
+            ? "None"
+            : `${OPTION_LETTERS[item.userAnswer] || item.userAnswer + 1}. ${item.o[item.userAnswer]}`;
+          const rightAns = `${OPTION_LETTERS[item.a] || item.a + 1}. ${item.o[item.a]}`;
+          return el(
+            "article",
+            { className: "review-item" },
+            el(
+              "div",
+              { className: "review-top" },
+              el("span", {}, `Question ${origIdx} (${catLabel(item.c)})`),
+              el("span", { className: `review-status ${item.isCorrect ? "is-right" : ""}`, textContent: statusText })
+            ),
+            el("div", { className: "review-q", textContent: item.q }),
+            el(
+              "div",
+              { className: "review-answers" },
+              el("span", {}, "Your answer: ", el("strong", { textContent: yourAns })),
+              el("span", {}, "Correct: ", el("strong", { textContent: rightAns }))
+            ),
+            item.e ? el("p", { className: "review-exp", textContent: item.e }) : null
+          );
+        })
+      );
+
+  return el(
+    "div",
+    {},
+    head,
+    scoreStrip,
+    actions,
+    el("h2", { className: "section-heading", textContent: "Category breakdown" }),
+    catTable,
+    el("h2", { className: "section-heading", textContent: "Answer review" }),
+    filterBar,
+    reviewList
+  );
+}
+
+function renderHistory() {
+  const history = readHistory();
+  const head = el(
+    "div",
+    { className: "history-head-row" },
+    el(
+      "div",
+      {},
+      el("h1", { textContent: "Recent attempts" }),
+      el("p", { style: "color: var(--color-muted);", textContent: "Saved privately on this device." })
+    ),
+    history.length > 0 && !state.confirmClearHistory
+      ? el("button", {
+          type: "button",
+          className: "btn",
+          onClick: () => {
+            state.confirmClearHistory = true;
+            render();
+          },
+        }, "Clear history")
+      : null
+  );
+
+  const confirmBanner = state.confirmClearHistory
+    ? el(
+        "div",
+        { className: "banner", role: "region", "aria-label": "Confirm clear history" },
+        el("span", {}, el("strong", { textContent: "Remove all saved attempts? " }), "This cannot be undone."),
+        el(
+          "div",
+          { className: "banner-actions" },
+          el("button", { type: "button", className: "btn", onClick: () => { state.confirmClearHistory = false; render(); } }, "Cancel"),
+          el("button", {
+            type: "button",
+            className: "btn btn-primary",
+            onClick: () => {
+              saveHistory([]);
+              state.confirmClearHistory = false;
+              render();
+            },
+          }, "Clear all")
+        )
+      )
+    : null;
+
+  if (history.length === 0) {
+    return el(
+      "div",
+      {},
+      head,
+      el(
+        "div",
+        { className: "empty-state" },
+        el("h2", { textContent: "No attempts yet" }),
+        el("p", { textContent: "Finish a practice session to see your score history and pace trends here." }),
+        el("button", {
+          type: "button",
+          className: "btn btn-primary",
+          onClick: () => {
+            location.hash = "#practice";
+          },
+        }, "Start a test")
+      )
+    );
+  }
+
+  const rows = history.map((entry) => {
+    const dt = new Date(entry.completedAt);
+    const dateStr = Number.isNaN(dt.getTime())
+      ? "Saved"
+      : dt.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+    return el(
+      "tr",
+      {},
+      el("td", { textContent: dateStr }),
+      el("td", { textContent: entry.label || "Practice test" }),
+      el("td", { className: "num", textContent: `${entry.correct}/${entry.total}` }),
+      el("td", { className: "num", textContent: `${entry.scaledScore}/50` }),
+      el("td", { className: "num hide-mobile", textContent: formatClock(entry.elapsedSec) })
+    );
+  });
+
+  const table = el(
+    "table",
+    { className: "data-table" },
+    el(
+      "thead",
+      {},
+      el(
+        "tr",
+        {},
+        el("th", { scope: "col", textContent: "Date" }),
+        el("th", { scope: "col", textContent: "Mode" }),
+        el("th", { scope: "col", className: "num", textContent: "Raw" }),
+        el("th", { scope: "col", className: "num", textContent: "Scaled" }),
+        el("th", { scope: "col", className: "num hide-mobile", textContent: "Time" })
+      )
+    ),
+    el("tbody", {}, ...rows)
+  );
+
+  return el("div", {}, head, confirmBanner, table);
+}
+
+function render() {
+  updateHeader();
+  let view;
+  if (state.route === "history") view = renderHistory();
+  else if (state.route === "exam") view = renderExam();
+  else if (state.route === "results") view = renderResults();
+  else view = renderLauncher();
+  root.replaceChildren(view);
+}
+
+function syncRouteFromHash() {
+  const h = location.hash.replace(/^#/, "");
+  if (h === "history") {
+    state.confirmClearHistory = false;
+    state.route = "history";
+  } else {
+    state.route = state.session ? "exam" : "practice";
+  }
+  render();
+}
+
+window.addEventListener("hashchange", syncRouteFromHash);
+
+window.addEventListener("keydown", (e) => {
+  if (state.route !== "exam" || !state.session) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = e.target?.tagName;
+  if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+  if (state.showFinishConfirm) return;
+
+  const key = e.key.toUpperCase();
+  const numIdx = "12345".indexOf(key);
+  const letIdx = "ABCDE".indexOf(key);
+  if (numIdx >= 0) {
+    e.preventDefault();
+    selectOption(numIdx);
+    return;
+  }
+  if (letIdx >= 0) {
+    e.preventDefault();
+    selectOption(letIdx);
+    return;
+  }
+  if (key === "F") {
+    e.preventDefault();
+    toggleFlag();
+    return;
+  }
+  if (e.key === "ArrowLeft") {
+    e.preventDefault();
+    goToQuestion(state.session.currentIdx - 1);
+    return;
+  }
+  if (e.key === "ArrowRight" || e.key === "Enter") {
+    if (tag === "BUTTON" && e.key === "Enter") return;
+    e.preventDefault();
+    if (state.session.currentIdx < state.session.questions.length - 1) {
+      goToQuestion(state.session.currentIdx + 1);
+    } else {
+      requestFinish();
+    }
+  }
+});
+
+initCatalog();
+syncRouteFromHash();
