@@ -4,6 +4,17 @@ const HISTORY_KEY = "wonderlic_practice_history_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
+    version: "Beta 2",
+    date: "December 30, 2026",
+    summary: "Random per-category test assembly and live category totals.",
+    items: [
+      "Every new test now pulls fresh random questions proportionally from each category while avoiding repeats from the immediately preceding attempt.",
+      "Answer choices shuffle automatically on each draw (keeping fixed option pairs like True/False in their natural order).",
+      "Timed Test continues to ramp difficulty from easier to harder items; Quick Sprint and Category Drill stay fully shuffled.",
+      "Added a live Questions by category breakdown directly on the Practice screen.",
+    ],
+  },
+  {
     version: "Beta 1",
     date: "December 30, 2026",
     summary: "First public beta of the Wonderlic practice app.",
