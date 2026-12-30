@@ -6,6 +6,17 @@ const SEEN_IDS_KEY = "wonderlic_seen_question_ids_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
+    version: "Beta 3",
+    date: "December 30, 2026",
+    summary: "Dedicated Full Test Practice (50 questions, 12:00) and persistent full-cycle question rotation.",
+    items: [
+      "Renamed Timed Test to Full Test Practice, locked to a full 50-question, 12-minute mixed exam across all categories (ramping from easier to harder).",
+      "Moved category filtering exclusively to Quick Sprint and Category Drill so Full Test Practice always covers the full exam format.",
+      "Expanded the built-in practice bank from 15 to 100 original 4-option questions (24 Verbal, 24 Numerical, 20 Logic, 16 Clerical, 16 Spatial) so every consecutive 50-question exam rotates all 50 questions with zero repeats.",
+      "Added persistent browser-level rotation tracking (localStorage) for both seen question IDs and pack IDs, keeping 45–50 fresh questions per exam across retakes on the full 1,500-question cloud bank with zero back-to-back repeats.",
+    ],
+  },
+  {
     version: "Beta 2",
     date: "December 30, 2026",
     summary: "Random per-category test assembly and live category totals.",
