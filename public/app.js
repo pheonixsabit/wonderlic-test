@@ -1,6 +1,7 @@
 import { loadCatalog, loadRandomPool } from "./data-client.js";
 
 const HISTORY_KEY = "wonderlic_practice_history_v1";
+const LAST_IDS_KEY = "wonderlic_last_question_ids_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
@@ -72,7 +73,7 @@ const state = {
 
   mode: "full",
   selectedCategory: "all",
-  lastQuestionIds: new Set(),
+  lastQuestionIds: readLastQuestionIds(),
 
   // Active exam state
   session: null,
@@ -158,6 +159,25 @@ function readHistory() {
 function saveHistory(items) {
   try {
     localStorage.setItem(HISTORY_KEY, JSON.stringify(items.slice(0, 50)));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
+function readLastQuestionIds() {
+  try {
+    const raw = localStorage.getItem(LAST_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveLastQuestionIds(idSet) {
+  try {
+    localStorage.setItem(LAST_IDS_KEY, JSON.stringify([...idSet]));
   } catch {
     // Ignore storage quota errors cleanly
   }
@@ -417,6 +437,7 @@ async function startSession() {
     }
 
     state.lastQuestionIds = new Set(chosen.map((q) => q.id));
+    saveLastQuestionIds(state.lastQuestionIds);
 
     const label = effectiveCategory === "all"
       ? MODES[state.mode].label
@@ -640,7 +661,7 @@ function renderLauncher() {
     el("p", {
       className: "selection-copy",
       textContent: isFullExam
-        ? "All 50 questions across every category with a 12-minute countdown, ramping from easier to harder."
+        ? "All 50 questions across every category with a 12-minute countdown, rotating 50 fresh questions on each new test."
         : state.selectedCategory === "all"
         ? "Pulls fresh random questions from every category on each new test."
         : `Pulls fresh random ${catLabel(state.selectedCategory).toLowerCase()} questions on each new test.`,
