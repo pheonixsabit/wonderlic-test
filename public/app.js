@@ -6,6 +6,19 @@ const SEEN_IDS_KEY = "wonderlic_seen_question_ids_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
+    version: "v1.0.0",
+    date: "December 30, 2026",
+    summary: "First public release of the Wonderlic Practice Test web app.",
+    items: [
+      "Live 1,500-question cloud bank (30 balanced 50-question exam packs) across Verbal, Numerical, Logic, Clerical, Spatial, and General categories.",
+      "Dedicated Full Test Practice mode (50 questions, 12:00 timed exam ramping from easier to harder), plus Quick Sprint and untimed Category Drill with instant explanations.",
+      "Persistent full-cycle browser rotation keeps 45–50 fresh questions on every retake with zero back-to-back repeats across the 1,500-question bank.",
+      "Modernized educational UI with crisp vector background art, translucent top bar, icon-badged mode cards, category proportion bars, elevated exam panel, difficulty pips, smart 2-column options, and a Question Map legend.",
+      "Built-in Web Audio timer reminders: one gentle ping at 15 s left, countdown ticks at 5–3 s, and constant rapid pinging for the final 2 seconds (with a mute toggle).",
+      "Keyboard shortcuts (1–4 / A–D, Arrow keys, Enter, F to flag), results breakdown with projected /50 score, answer review filters, Retry missed, and private local attempt history.",
+    ],
+  },
+  {
     version: "Beta 4",
     date: "December 30, 2026",
     summary: "Connected the full 1,500-question cloud bank (30 balanced 50-question exam packs).",
