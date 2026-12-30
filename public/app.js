@@ -2,6 +2,21 @@ import { loadCatalog, loadExamPack } from "./data-client.js";
 
 const HISTORY_KEY = "wonderlic_practice_history_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
+const RELEASE_NOTES = [
+  {
+    version: "Beta 1",
+    date: "December 30, 2026",
+    summary: "First public beta of the Wonderlic practice app.",
+    items: [
+      "Three practice modes: Timed Test (14.4 s per question pace), Quick Sprint (up to 10 timed questions), and Category Drill (untimed with instant explanations).",
+      "Focused exam workspace with a live countdown timer, progress bar, question flagging, collapsible question map, and inline finish confirmation when questions are unanswered.",
+      "Keyboard shortcuts: press 1 to 4 (or A to D) to pick an answer, Arrow keys to move, Enter to advance, and F to flag.",
+      "Results and review view with raw score, projected /50 score, elapsed time, average pace, category breakdown, review filters, and Retry missed.",
+      "Private attempt history saved locally in your browser with inline clear confirmation.",
+      "Includes 15 original 4-option questions across Verbal, Numerical, Logic, Clerical, and Spatial categories.",
+    ],
+  },
+];
 const CATEGORY_LABELS = {
   verbal: "Verbal",
   numerical: "Numerical",
@@ -66,6 +81,7 @@ const state = {
 const root = document.getElementById("app-root");
 const navPractice = document.getElementById("nav-practice");
 const navHistory = document.getElementById("nav-history");
+const navReleases = document.getElementById("nav-releases");
 const sessionPill = document.getElementById("session-pill");
 
 function el(tag, attrs = {}, ...children) {
@@ -159,6 +175,9 @@ function updateHeader() {
   const activeExam = state.route === "exam" && state.session;
   navPractice.classList.toggle("is-active", state.route === "practice" || state.route === "exam" || state.route === "results");
   navHistory.classList.toggle("is-active", state.route === "history");
+  if (navReleases) {
+    navReleases.classList.toggle("is-active", state.route === "releases");
+  }
   if (activeExam) {
     const sess = state.session;
     const text = sess.timeLimitSec > 0
@@ -1047,10 +1066,53 @@ function renderHistory() {
   return el("div", {}, head, confirmBanner, table);
 }
 
+function renderReleases() {
+  const head = el(
+    "div",
+    { className: "view-head" },
+    el("h1", { textContent: "Release notes" }),
+    el("p", { textContent: "Updates and highlights for each public version." })
+  );
+
+  const entries = RELEASE_NOTES.map((rel) =>
+    el(
+      "article",
+      { className: "release-entry" },
+      el(
+        "div",
+        { className: "release-header" },
+        el("span", { className: "release-tag", textContent: rel.version }),
+        el("span", { className: "release-date", textContent: rel.date })
+      ),
+      el("p", { className: "release-summary", textContent: rel.summary }),
+      el(
+        "ul",
+        { className: "release-list" },
+        ...rel.items.map((txt) => el("li", { textContent: txt }))
+      )
+    )
+  );
+
+  const backBtn = el(
+    "button",
+    {
+      type: "button",
+      className: "btn btn-primary",
+      onClick: () => {
+        location.hash = "#practice";
+      },
+    },
+    "Back to practice"
+  );
+
+  return el("div", {}, head, ...entries, backBtn);
+}
+
 function render() {
   updateHeader();
   let view;
   if (state.route === "history") view = renderHistory();
+  else if (state.route === "releases") view = renderReleases();
   else if (state.route === "exam") view = renderExam();
   else if (state.route === "results") view = renderResults();
   else view = renderLauncher();
@@ -1062,6 +1124,8 @@ function syncRouteFromHash() {
   if (h === "history") {
     state.confirmClearHistory = false;
     state.route = "history";
+  } else if (h === "releases") {
+    state.route = "releases";
   } else {
     state.route = state.session ? "exam" : "practice";
   }

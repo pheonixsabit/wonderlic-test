@@ -819,6 +819,59 @@
   margin-bottom: var(--space-lg);
 }
 
+/* Release notes */
+.release-entry {
+  padding-block: var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+  border-bottom: var(--rule-hair) solid var(--color-rule);
+  margin-bottom: var(--space-xl);
+}
+
+.release-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-sm);
+}
+
+.release-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-3xs) var(--space-xs);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.release-date {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.release-summary {
+  color: var(--color-ink-2);
+  font-size: var(--text-md);
+  max-width: 65ch;
+  margin-bottom: var(--space-md);
+}
+
+.release-list {
+  margin: 0;
+  padding-left: var(--space-lg);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  color: var(--color-ink);
+  font-size: var(--text-sm);
+  max-width: 65ch;
+}
+
 /* Footer */
 .site-footer {
   width: 100%;
@@ -826,8 +879,33 @@
   margin-inline: auto;
   padding: var(--space-md) var(--space-lg) var(--space-lg);
   border-top: var(--rule-hair) solid var(--color-rule);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-sm);
   font-size: var(--text-sm);
   color: var(--color-muted);
+}
+
+.footer-link {
+  color: var(--color-ink-2);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--color-rule);
+  text-underline-offset: 3px;
+  transition: color var(--dur-micro) var(--ease-out), text-decoration-color var(--dur-micro) var(--ease-out);
+}
+
+.footer-link:hover {
+  color: var(--color-ink);
+  text-decoration-color: var(--color-accent);
+}
+
+.footer-link.is-active {
+  color: var(--color-ink);
+  text-decoration-color: var(--color-accent);
 }
 
 /* Mobile adjustments */
