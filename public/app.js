@@ -6,6 +6,17 @@ const SEEN_IDS_KEY = "wonderlic_seen_question_ids_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
+    version: "Beta 4",
+    date: "December 30, 2026",
+    summary: "Connected the full 1,500-question cloud bank (30 balanced 50-question exam packs).",
+    items: [
+      "Connected GitHub Pages to the live Cloud Firestore free-tier backend with 1,500 verified unique questions across Verbal, Numerical, Logic, Clerical, Spatial, and General categories.",
+      "Every Full Test Practice session draws 50 balanced questions (12:00 timed exam, ramping from easier to harder) while keeping the full private database out of the public repository.",
+      "Persistent browser-level rotation tracks seen questions and packs across retakes so users see 45–50 fresh questions every exam with zero back-to-back repeats across the full 1,500-question cycle.",
+      "Kept read-only public security rules enforcing point lookups only (no collection listing or client writes).",
+    ],
+  },
+  {
     version: "Beta 3",
     date: "December 30, 2026",
     summary: "Dedicated Full Test Practice (50 questions, 12:00) and persistent full-cycle question rotation.",
