@@ -1,10 +1,30 @@
 import { FIREBASE_CONFIG, isFirebaseConfigured } from "./firebase-config.js";
 import { SAMPLE_QUESTIONS } from "./sample-bank.js";
 
+const USED_PACKS_KEY = "wonderlic_used_pack_ids_v1";
 const packCache = new Map();
-const usedPackIds = new Set();
+const usedPackIds = readUsedPackIds();
 let dbPromise = null;
 let fsModulePromise = null;
+
+function readUsedPackIds() {
+  try {
+    const raw = localStorage.getItem(USED_PACKS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveUsedPackIds() {
+  try {
+    localStorage.setItem(USED_PACKS_KEY, JSON.stringify([...usedPackIds]));
+  } catch {
+    // Ignore storage quota or private-browsing errors cleanly
+  }
+}
 
 async function getFirestoreHandle() {
   if (!dbPromise) {
@@ -47,12 +67,14 @@ function pickRandomPackIds(allPackIds, count) {
   if (allPackIds.length <= count) return shuffleIds(allPackIds);
   let unseen = allPackIds.filter((id) => !usedPackIds.has(id));
   if (unseen.length < count) {
+    // Preserve remaining unseen packs first, then refill from shuffled full list
+    const kept = [...unseen];
     usedPackIds.clear();
-    unseen = [...allPackIds];
+    for (const id of kept) usedPackIds.add(id);
+    const refill = shuffleIds(allPackIds.filter((id) => !kept.includes(id)));
+    unseen = [...shuffleIds(kept), ...refill];
   }
-  const picked = shuffleIds(unseen).slice(0, count);
-  for (const id of picked) usedPackIds.add(id);
-  return picked;
+  return unseen.slice(0, count);
 }
 
 export async function loadCatalog() {
@@ -100,7 +122,7 @@ export async function loadExamPack(packId) {
   return pack;
 }
 
-export async function loadRandomPool(catalog, desiredCount, categoryFilter) {
+export async function loadRandomPool(catalog, desiredCount, categoryFilter, seenIds = new Set()) {
   const allPackIds = Array.isArray(catalog?.packIds) ? catalog.packIds : [];
   if (allPackIds.length <= 1 || !isFirebaseConfigured()) {
     const pack = await loadExamPack(allPackIds[0] || "pack_001");
@@ -111,26 +133,31 @@ export async function loadRandomPool(catalog, desiredCount, categoryFilter) {
   }
 
   // Pull 3 random packs for mixed exams (keeps reads low while randomizing across the full bank).
-  // For single-category drills, pull additional random packs until enough items are gathered (cap 6).
+  // Pull up to 6 packs when needed so at least 45-50 unseen questions are available across the full cycle.
   const initialCount = Math.min(allPackIds.length, categoryFilter === "all" ? 3 : 4);
-  const maxPacks = Math.min(allPackIds.length, categoryFilter === "all" ? 3 : 6);
+  const maxPacks = Math.min(allPackIds.length, 6);
   const orderedIds = pickRandomPackIds(allPackIds, maxPacks);
 
   const seen = new Set();
   const pool = [];
+  let unseenCount = 0;
 
   for (let i = 0; i < orderedIds.length; i++) {
-    const pack = await loadExamPack(orderedIds[i]);
+    const packId = orderedIds[i];
+    const pack = await loadExamPack(packId);
+    usedPackIds.add(packId);
     for (const q of pack.questions) {
       if (seen.has(q.id)) continue;
       if (categoryFilter === "all" || q.c === categoryFilter) {
         seen.add(q.id);
         pool.push({ ...q, o: [...q.o] });
+        if (!seenIds.has(q.id)) unseenCount += 1;
       }
     }
-    if (i + 1 >= initialCount && pool.length >= desiredCount) {
+    if (i + 1 >= initialCount && unseenCount >= desiredCount) {
       break;
     }
   }
+  saveUsedPackIds();
   return pool;
 }

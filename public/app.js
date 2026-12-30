@@ -2,6 +2,7 @@ import { loadCatalog, loadRandomPool } from "./data-client.js";
 
 const HISTORY_KEY = "wonderlic_practice_history_v1";
 const LAST_IDS_KEY = "wonderlic_last_question_ids_v1";
+const SEEN_IDS_KEY = "wonderlic_seen_question_ids_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
 const RELEASE_NOTES = [
   {
@@ -74,6 +75,7 @@ const state = {
   mode: "full",
   selectedCategory: "all",
   lastQuestionIds: readLastQuestionIds(),
+  seenQuestionIds: readSeenQuestionIds(),
 
   // Active exam state
   session: null,
@@ -183,6 +185,25 @@ function saveLastQuestionIds(idSet) {
   }
 }
 
+function readSeenQuestionIds() {
+  try {
+    const raw = localStorage.getItem(SEEN_IDS_KEY);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSeenQuestionIds(idSet) {
+  try {
+    localStorage.setItem(SEEN_IDS_KEY, JSON.stringify([...idSet]));
+  } catch {
+    // Ignore storage quota errors cleanly
+  }
+}
+
 function stopTimer() {
   if (state.timerId !== null) {
     clearInterval(state.timerId);
@@ -265,7 +286,7 @@ function shuffleQuestionOptions(q) {
   };
 }
 
-function drawStratifiedRandomQuestions(pool, targetCount, categoryWeights, avoidIds) {
+function drawStratifiedRandomQuestions(pool, targetCount, categoryWeights, seenIds, lastIds = new Set()) {
   const byCat = new Map();
   for (const q of pool) {
     if (!byCat.has(q.c)) byCat.set(q.c, []);
@@ -274,12 +295,13 @@ function drawStratifiedRandomQuestions(pool, targetCount, categoryWeights, avoid
   const cats = [...byCat.keys()].sort();
   if (cats.length === 0) return [];
 
-  // Prioritize unseen questions (not in previous test), each shuffled randomly
+  // Prioritize: (1) unseen in current full-bank cycle, (2) seen earlier but NOT last test, (3) last test
   for (const c of cats) {
     const bucket = byCat.get(c);
-    const fresh = shuffleArray(bucket.filter((q) => !avoidIds.has(q.id)));
-    const prev = shuffleArray(bucket.filter((q) => avoidIds.has(q.id)));
-    byCat.set(c, [...fresh, ...prev]);
+    const fresh = shuffleArray(bucket.filter((q) => !seenIds.has(q.id) && !lastIds.has(q.id)));
+    const older = shuffleArray(bucket.filter((q) => seenIds.has(q.id) && !lastIds.has(q.id)));
+    const prev = shuffleArray(bucket.filter((q) => lastIds.has(q.id)));
+    byCat.set(c, [...fresh, ...older, ...prev]);
   }
 
   const desiredTotal = Math.min(targetCount, pool.length);
@@ -414,7 +436,7 @@ async function startSession() {
   try {
     const limit = MODES[state.mode].defaultLimit;
     const effectiveCategory = state.mode === "full" ? "all" : state.selectedCategory;
-    const pool = await loadRandomPool(state.catalog, limit, effectiveCategory);
+    const pool = await loadRandomPool(state.catalog, limit, effectiveCategory, state.seenQuestionIds);
 
     if (pool.length === 0) {
       throw new Error("No questions matched that selection. Try choosing all categories.");
@@ -422,11 +444,12 @@ async function startSession() {
 
     let chosen;
     if (effectiveCategory === "all") {
-      chosen = drawStratifiedRandomQuestions(pool, limit, state.catalog.categories, state.lastQuestionIds);
+      chosen = drawStratifiedRandomQuestions(pool, limit, state.catalog.categories, state.seenQuestionIds, state.lastQuestionIds);
     } else {
-      const fresh = shuffleArray(pool.filter((q) => !state.lastQuestionIds.has(q.id)));
+      const fresh = shuffleArray(pool.filter((q) => !state.seenQuestionIds.has(q.id) && !state.lastQuestionIds.has(q.id)));
+      const older = shuffleArray(pool.filter((q) => state.seenQuestionIds.has(q.id) && !state.lastQuestionIds.has(q.id)));
       const prev = shuffleArray(pool.filter((q) => state.lastQuestionIds.has(q.id)));
-      chosen = [...fresh, ...prev].slice(0, limit).map(shuffleQuestionOptions);
+      chosen = [...fresh, ...older, ...prev].slice(0, limit).map(shuffleQuestionOptions);
     }
 
     // Full Test Practice ramps difficulty from L1 to L5; shorter drills stay fully shuffled
@@ -436,8 +459,19 @@ async function startSession() {
       chosen = shuffleArray(chosen);
     }
 
-    state.lastQuestionIds = new Set(chosen.map((q) => q.id));
-    saveLastQuestionIds(state.lastQuestionIds);
+    const chosenIds = new Set(chosen.map((q) => q.id));
+    state.lastQuestionIds = chosenIds;
+    saveLastQuestionIds(chosenIds);
+
+    // Track full-bank seen cycle across sessions; wrap cleanly when nearly exhausted (<=6% left)
+    // so every exam stays at 45-50 fresh questions without excessive Firestore reads.
+    const totalAvailable = state.catalog.totalVerified || pool.length;
+    if (state.seenQuestionIds.size + chosenIds.size >= Math.floor(totalAvailable * 0.94)) {
+      state.seenQuestionIds = new Set(chosenIds);
+    } else {
+      for (const id of chosenIds) state.seenQuestionIds.add(id);
+    }
+    saveSeenQuestionIds(state.seenQuestionIds);
 
     const label = effectiveCategory === "all"
       ? MODES[state.mode].label
