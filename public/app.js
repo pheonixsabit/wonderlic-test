@@ -40,8 +40,8 @@ const CATEGORY_LABELS = {
 const MODES = {
   full: {
     id: "full",
-    label: "Timed Test",
-    meta: "Full pace (12 min for 50)",
+    label: "Full Test Practice",
+    meta: "50 questions, 12:00 timed exam",
     defaultLimit: 50,
     secondsPerQuestion: 14.4,
     instantFeedback: false,
@@ -204,9 +204,10 @@ function updateHeader() {
 function computePlannedCount() {
   const cat = state.catalog;
   if (!cat) return 0;
-  const availableTotal = state.selectedCategory === "all"
+  const effectiveCategory = state.mode === "full" ? "all" : state.selectedCategory;
+  const availableTotal = effectiveCategory === "all"
     ? (cat.source === "local" ? cat.totalVerified : Math.min(cat.packSize, cat.totalVerified))
-    : (cat.categories[state.selectedCategory] || 0);
+    : (cat.categories[effectiveCategory] || 0);
   const modeCfg = MODES[state.mode];
   return Math.max(1, Math.min(modeCfg.defaultLimit, availableTotal));
 }
@@ -344,7 +345,9 @@ function shuffleArray(arr) {
 async function startCustomQuestions(questions, modeId, label) {
   const modeCfg = MODES[modeId] || MODES.drill;
   const count = questions.length;
-  const timeLimitSec = modeCfg.secondsPerQuestion > 0 ? Math.round(count * modeCfg.secondsPerQuestion) : 0;
+  const timeLimitSec = modeCfg.secondsPerQuestion > 0
+    ? (modeId === "full" && count === 50 ? 720 : Math.round(count * modeCfg.secondsPerQuestion))
+    : 0;
   stopTimer();
   state.session = {
     mode: modeId,
@@ -390,14 +393,15 @@ async function startSession() {
 
   try {
     const limit = MODES[state.mode].defaultLimit;
-    const pool = await loadRandomPool(state.catalog, limit, state.selectedCategory);
+    const effectiveCategory = state.mode === "full" ? "all" : state.selectedCategory;
+    const pool = await loadRandomPool(state.catalog, limit, effectiveCategory);
 
     if (pool.length === 0) {
       throw new Error("No questions matched that selection. Try choosing all categories.");
     }
 
     let chosen;
-    if (state.selectedCategory === "all") {
+    if (effectiveCategory === "all") {
       chosen = drawStratifiedRandomQuestions(pool, limit, state.catalog.categories, state.lastQuestionIds);
     } else {
       const fresh = shuffleArray(pool.filter((q) => !state.lastQuestionIds.has(q.id)));
@@ -405,7 +409,7 @@ async function startSession() {
       chosen = [...fresh, ...prev].slice(0, limit).map(shuffleQuestionOptions);
     }
 
-    // Timed Test ramps difficulty from L1 to L5; shorter drills stay fully shuffled
+    // Full Test Practice ramps difficulty from L1 to L5; shorter drills stay fully shuffled
     if (state.mode === "full") {
       chosen = shuffleArray(chosen).sort((a, b) => (a.d || 3) - (b.d || 3));
     } else {
@@ -414,9 +418,9 @@ async function startSession() {
 
     state.lastQuestionIds = new Set(chosen.map((q) => q.id));
 
-    const label = state.selectedCategory === "all"
+    const label = effectiveCategory === "all"
       ? MODES[state.mode].label
-      : `${MODES[state.mode].label}: ${catLabel(state.selectedCategory)}`;
+      : `${MODES[state.mode].label}: ${catLabel(effectiveCategory)}`;
 
     state.starting = false;
     await startCustomQuestions(chosen, state.mode, label);
@@ -628,13 +632,16 @@ function renderLauncher() {
     )
   );
 
+  const isFullExam = state.mode === "full";
   const selectionNote = el(
     "div",
     { className: "selection-note" },
-    el("span", { className: "config-label", textContent: "Selection" }),
+    el("span", { className: "config-label", textContent: isFullExam ? "Full exam format" : "Selection" }),
     el("p", {
       className: "selection-copy",
-      textContent: state.selectedCategory === "all"
+      textContent: isFullExam
+        ? "All 50 questions across every category with a 12-minute countdown, ramping from easier to harder."
+        : state.selectedCategory === "all"
         ? "Pulls fresh random questions from every category on each new test."
         : `Pulls fresh random ${catLabel(state.selectedCategory).toLowerCase()} questions on each new test.`,
     })
@@ -666,17 +673,19 @@ function renderLauncher() {
       el("span", { className: "config-label", id: "mode-label", textContent: "Choose a mode" }),
       el("div", { className: "mode-grid", role: "radiogroup", "aria-labelledby": "mode-label" }, ...modeCards)
     ),
-    el(
-      "div",
-      { className: "config-row" },
-      el(
-        "div",
-        {},
-        el("label", { className: "config-label", for: "category-select", textContent: "Category" }),
-        catSelect
-      ),
-      selectionNote
-    ),
+    isFullExam
+      ? el("div", { className: "config-row is-single" }, selectionNote)
+      : el(
+          "div",
+          { className: "config-row" },
+          el(
+            "div",
+            {},
+            el("label", { className: "config-label", for: "category-select", textContent: "Category" }),
+            catSelect
+          ),
+          selectionNote
+        ),
     el(
       "div",
       { className: "launcher-footer" },
@@ -689,7 +698,7 @@ function renderLauncher() {
           disabled: state.starting,
           onClick: startSession,
         },
-        state.starting ? "Loading questions…" : "Start test"
+        state.starting ? "Loading questions…" : isFullExam ? "Start 50-question exam" : "Start test"
       )
     )
   );
