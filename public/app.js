@@ -65,7 +65,9 @@ const MODES = {
   full: {
     id: "full",
     label: "Full Test Practice",
-    meta: "50 questions, 12:00 timed exam",
+    badge: "50 Q · 12:00",
+    icon: "clock",
+    meta: "Full timed exam across all categories",
     defaultLimit: 50,
     secondsPerQuestion: 14.4,
     instantFeedback: false,
@@ -73,7 +75,9 @@ const MODES = {
   sprint: {
     id: "sprint",
     label: "Quick Sprint",
-    meta: "Up to 10 questions, timed",
+    badge: "10 Q · Timed",
+    icon: "bolt",
+    meta: "Fast warm-up pace on any topic",
     defaultLimit: 10,
     secondsPerQuestion: 14.4,
     instantFeedback: false,
@@ -81,12 +85,48 @@ const MODES = {
   drill: {
     id: "drill",
     label: "Category Drill",
-    meta: "Untimed with instant feedback",
+    badge: "Untimed",
+    icon: "layers",
+    meta: "Instant explanations as you answer",
     defaultLimit: 10,
     secondsPerQuestion: 0,
     instantFeedback: true,
   },
 };
+
+function svgIcon(name, cls = "ui-icon") {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("class", cls);
+  svg.setAttribute("aria-hidden", "true");
+
+  const paths = {
+    clock: ['<circle cx="12" cy="12" r="9"/>', '<polyline points="12 7 12 12 15 14"/>'],
+    bolt: ['<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'],
+    layers: ['<polygon points="12 2 2 7 12 12 22 7 12 2"/>', '<polyline points="2 17 12 22 22 17"/>', '<polyline points="2 12 12 17 22 12"/>'],
+    flag: ['<path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z"/>', '<line x1="4" y1="22" x2="4" y2="15"/>'],
+    grid: ['<rect x="3" y="3" width="7" height="7" rx="1"/>', '<rect x="14" y="3" width="7" height="7" rx="1"/>', '<rect x="14" y="14" width="7" height="7" rx="1"/>', '<rect x="3" y="14" width="7" height="7" rx="1"/>'],
+    arrowLeft: ['<line x1="19" y1="12" x2="5" y2="12"/>', '<polyline points="12 19 5 12 12 5"/>'],
+    arrowRight: ['<line x1="5" y1="12" x2="19" y2="12"/>', '<polyline points="12 5 19 12 12 19"/>'],
+    check: ['<polyline points="20 6 9 17 4 12"/>'],
+    info: ['<circle cx="12" cy="12" r="9"/>', '<line x1="12" y1="16" x2="12" y2="12"/>', '<line x1="12" y1="8" x2="12.01" y2="8"/>'],
+  };
+  svg.innerHTML = (paths[name] || paths.info).join("");
+  return svg;
+}
+
+function timerUrgencyClass(secs, limitSec) {
+  if (!limitSec || limitSec <= 0) return "";
+  if (secs <= 30) return "is-critical";
+  if (secs <= Math.min(120, Math.round(limitSec * 0.2))) return "is-warning";
+  return "";
+}
 
 const state = {
   route: "practice",
@@ -258,6 +298,8 @@ function updateHeader() {
       ? formatClock(sess.timeRemainingSec)
       : `${sess.currentIdx + 1}/${sess.questions.length}`;
     sessionPill.textContent = text;
+    const urgency = timerUrgencyClass(sess.timeRemainingSec, sess.timeLimitSec);
+    sessionPill.className = urgency ? `session-pill ${urgency}` : "session-pill";
     sessionPill.hidden = false;
   } else {
     sessionPill.hidden = true;
@@ -437,9 +479,14 @@ async function startCustomQuestions(questions, modeId, label) {
         return;
       }
       state.session.timeRemainingSec = Math.max(0, state.session.timeRemainingSec - 1);
-      const pill = document.getElementById("exam-timer");
-      if (pill) pill.textContent = formatClock(state.session.timeRemainingSec);
-      sessionPill.textContent = formatClock(state.session.timeRemainingSec);
+      const pill = document.getElementById("exam-timer-text");
+      const wrap = document.getElementById("exam-timer");
+      const formatted = formatClock(state.session.timeRemainingSec);
+      const urgency = timerUrgencyClass(state.session.timeRemainingSec, state.session.timeLimitSec);
+      if (pill) pill.textContent = formatted;
+      if (wrap) wrap.className = urgency ? `timer-pill ${urgency}` : "timer-pill";
+      sessionPill.textContent = formatted;
+      sessionPill.className = urgency ? `session-pill ${urgency}` : "session-pill";
       if (state.session.timeRemainingSec <= 0) {
         finishExam();
       }
@@ -641,11 +688,22 @@ function renderLoading() {
 }
 
 function renderLauncher() {
+  const cat = state.catalog;
+  const pillText = cat
+    ? `${cat.totalVerified.toLocaleString()} verified questions · Free practice`
+    : "Cognitive ability exam prep";
+
   const head = el(
     "div",
     { className: "view-head" },
+    el(
+      "div",
+      { className: "eyebrow-pill" },
+      el("span", { className: "eyebrow-dot" }),
+      el("span", { textContent: pillText })
+    ),
     el("h1", { textContent: "Wonderlic practice test" }),
-    el("p", { textContent: "Sharpen mental speed across verbal, math, logic, clerical, and spatial questions." })
+    el("p", { textContent: "Build speed and accuracy across verbal, math, logic, clerical, and spatial reasoning with realistic timed exams." })
   );
 
   if (state.catalogLoading) {
@@ -666,7 +724,6 @@ function renderLauncher() {
     );
   }
 
-  const cat = state.catalog;
   const modeCards = Object.values(MODES).map((m) =>
     el(
       "button",
@@ -681,6 +738,12 @@ function renderLauncher() {
           render();
         },
       },
+      el(
+        "div",
+        { className: "mode-top" },
+        el("span", { className: "mode-icon-box" }, svgIcon(m.icon)),
+        el("span", { className: "mode-badge", textContent: m.badge })
+      ),
       el("span", { className: "mode-title", textContent: m.label }),
       el("span", { className: "mode-meta", textContent: m.meta })
     )
@@ -780,26 +843,34 @@ function renderLauncher() {
     )
   );
 
+  const maxCatCount = Math.max(1, ...availableCats.map((c) => cat.categories[c] || 0));
   const totalsSection = el(
     "section",
     { className: "category-totals", "aria-label": "Questions by category" },
     el(
       "div",
       { className: "category-totals-head" },
-      el("h2", { className: "section-heading", textContent: "Questions by category" }),
+      el("h2", { className: "section-heading", textContent: "Question bank breakdown" }),
       el("span", { className: "totals-sum", textContent: `${cat.totalVerified.toLocaleString()} total` })
     ),
     el(
       "dl",
       { className: "cat-count-grid" },
-      ...availableCats.map((c) =>
-        el(
+      ...availableCats.map((c) => {
+        const countVal = cat.categories[c] || 0;
+        const pct = Math.max(6, Math.round((countVal / maxCatCount) * 100));
+        return el(
           "div",
           { className: "cat-count-item" },
-          el("dt", { textContent: catLabel(c) }),
-          el("dd", { textContent: (cat.categories[c] || 0).toLocaleString() })
-        )
-      )
+          el(
+            "div",
+            { className: "cat-count-top" },
+            el("dt", { textContent: catLabel(c) }),
+            el("dd", { textContent: countVal.toLocaleString() })
+          ),
+          el("div", { className: "cat-bar-track" }, el("div", { className: "cat-bar-fill", style: `width: ${pct}%` }))
+        );
+      })
     )
   );
 
@@ -823,7 +894,18 @@ function renderExam() {
   const userChoice = sess.answers[q.id];
   const hasAnswered = typeof userChoice === "number";
   const isFlagged = sess.flagged.has(q.id);
+  const answeredCount = sess.questions.filter((item) => typeof sess.answers[item.id] === "number").length;
   const ratio = (sess.currentIdx + 1) / total;
+  const urgency = timerUrgencyClass(sess.timeRemainingSec, sess.timeLimitSec);
+  const diffLevel = Math.min(5, Math.max(1, q.d || 3));
+
+  const diffMeter = el(
+    "span",
+    { className: "diff-meter", title: `Difficulty ${diffLevel} of 5`, "aria-label": `Difficulty ${diffLevel} of 5` },
+    ...[1, 2, 3, 4, 5].map((lvl) =>
+      el("span", { className: `diff-pip ${lvl <= diffLevel ? "is-on" : ""}` })
+    )
+  );
 
   const examBar = el(
     "div",
@@ -832,21 +914,31 @@ function renderExam() {
       "div",
       { className: "exam-meta" },
       el("span", {
-        className: "mono-stat",
-        textContent: `${String(sess.currentIdx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`,
+        className: "q-counter-pill",
+        textContent: `Q ${String(sess.currentIdx + 1).padStart(2, "0")} / ${String(total).padStart(2, "0")}`,
       }),
-      el("span", { className: "cat-tag", textContent: catLabel(q.c) })
+      el(
+        "span",
+        { className: "cat-tag" },
+        el("span", { className: "cat-dot", "data-cat": q.c || "general" }),
+        el("span", { textContent: catLabel(q.c) })
+      ),
+      diffMeter
     ),
     el(
       "div",
       { className: "exam-meta" },
       sess.timeLimitSec > 0
-        ? el("span", {
-            id: "exam-timer",
-            className: "mono-stat",
-            "aria-live": "off",
-            textContent: formatClock(sess.timeRemainingSec),
-          })
+        ? el(
+            "span",
+            {
+              id: "exam-timer",
+              className: urgency ? `timer-pill ${urgency}` : "timer-pill",
+              "aria-live": "off",
+            },
+            svgIcon("clock", "ui-icon-sm"),
+            el("span", { id: "exam-timer-text", textContent: formatClock(sess.timeRemainingSec) })
+          )
         : el("span", { className: "cat-tag", textContent: "Untimed" }),
       el(
         "button",
@@ -856,6 +948,7 @@ function renderExam() {
           "aria-pressed": String(isFlagged),
           onClick: toggleFlag,
         },
+        svgIcon("flag", "ui-icon-sm"),
         isFlagged ? "Flagged" : "Flag"
       )
     )
@@ -863,15 +956,23 @@ function renderExam() {
 
   const progress = el(
     "div",
-    {
-      className: "progress-track",
-      role: "progressbar",
-      "aria-valuemin": "1",
-      "aria-valuemax": String(total),
-      "aria-valuenow": String(sess.currentIdx + 1),
-      "aria-label": "Question progress",
-    },
-    el("div", { className: "progress-fill", style: `transform: scaleX(${ratio.toFixed(4)})` })
+    { className: "progress-row" },
+    el(
+      "div",
+      {
+        className: "progress-track",
+        role: "progressbar",
+        "aria-valuemin": "1",
+        "aria-valuemax": String(total),
+        "aria-valuenow": String(sess.currentIdx + 1),
+        "aria-label": "Question progress",
+      },
+      el("div", { className: "progress-fill", style: `transform: scaleX(${ratio.toFixed(4)})` })
+    ),
+    el("span", {
+      className: "progress-meta",
+      textContent: `${answeredCount} of ${total} answered`,
+    })
   );
 
   const isClericalBlock = q.c === "clerical" && q.q.includes("\n");
@@ -880,9 +981,15 @@ function renderExam() {
     textContent: q.q,
   });
 
+  const maxOptLen = Math.max(...q.o.map((x) => String(x).length));
+  const useTwoCol = q.o.length === 4 && maxOptLen <= 28 && !isClericalBlock;
   const optionsList = el(
     "div",
-    { className: "options-list", role: "group", "aria-label": "Answer choices" },
+    {
+      className: `options-list ${useTwoCol ? "is-two-col" : ""}`,
+      role: "group",
+      "aria-label": "Answer choices",
+    },
     ...q.o.map((optText, idx) => {
       const classes = ["option-btn"];
       if (sess.instantFeedback && hasAnswered) {
@@ -910,8 +1017,13 @@ function renderExam() {
     ? el(
         "div",
         { className: "explanation-box", role: "status" },
-        el("strong", { textContent: userChoice === q.a ? "Correct. " : `Incorrect. Correct answer: ${OPTION_LETTERS[q.a] || q.a + 1}. ` }),
-        q.e || ""
+        svgIcon("info", "ui-icon-sm"),
+        el(
+          "div",
+          {},
+          el("strong", { textContent: userChoice === q.a ? "Correct. " : `Incorrect. Correct answer: ${OPTION_LETTERS[q.a] || q.a + 1}. ` }),
+          q.e || ""
+        )
       )
     : null;
 
@@ -937,25 +1049,35 @@ function renderExam() {
     el(
       "div",
       { className: "exam-nav-group" },
-      el("button", {
-        type: "button",
-        className: "btn",
-        disabled: sess.currentIdx === 0,
-        onClick: () => goToQuestion(sess.currentIdx - 1),
-      }, "Previous"),
-      el("button", {
-        type: "button",
-        className: "btn btn-ghost",
-        "aria-expanded": String(state.showNavigator),
-        onClick: () => { state.showNavigator = !state.showNavigator; render(); },
-      }, state.showNavigator ? "Hide map" : "Question map")
+      el(
+        "button",
+        {
+          type: "button",
+          className: "btn",
+          disabled: sess.currentIdx === 0,
+          onClick: () => goToQuestion(sess.currentIdx - 1),
+        },
+        svgIcon("arrowLeft", "ui-icon-sm"),
+        "Previous"
+      ),
+      el(
+        "button",
+        {
+          type: "button",
+          className: "btn btn-ghost",
+          "aria-expanded": String(state.showNavigator),
+          onClick: () => { state.showNavigator = !state.showNavigator; render(); },
+        },
+        svgIcon("grid", "ui-icon-sm"),
+        state.showNavigator ? "Hide map" : "Question map"
+      )
     ),
     el(
       "div",
       { className: "exam-nav-group" },
       isLast
-        ? el("button", { type: "button", className: "btn btn-primary", onClick: requestFinish }, "Finish test")
-        : el("button", { type: "button", className: "btn btn-primary", onClick: () => goToQuestion(sess.currentIdx + 1) }, "Next"),
+        ? el("button", { type: "button", className: "btn btn-primary", onClick: requestFinish }, svgIcon("check", "ui-icon-sm"), "Finish exam")
+        : el("button", { type: "button", className: "btn btn-primary", onClick: () => goToQuestion(sess.currentIdx + 1) }, "Next", svgIcon("arrowRight", "ui-icon-sm")),
       !isLast
         ? el("button", { type: "button", className: "btn", onClick: requestFinish }, "Finish")
         : null
@@ -968,12 +1090,20 @@ function renderExam() {
         { className: "nav-drawer", "aria-label": "Jump to question" },
         el(
           "div",
+          { className: "map-legend" },
+          el("span", { className: "legend-item" }, el("span", { className: "legend-swatch is-current" }), "Current"),
+          el("span", { className: "legend-item" }, el("span", { className: "legend-swatch is-answered" }), "Answered"),
+          el("span", { className: "legend-item" }, el("span", { className: "legend-swatch is-flagged" }), "Flagged"),
+          el("span", { className: "legend-item" }, el("span", { className: "legend-swatch" }), "Unanswered")
+        ),
+        el(
+          "div",
           { className: "qgrid" },
           ...sess.questions.map((item, idx) => {
             const cls = ["qtile"];
             if (typeof sess.answers[item.id] === "number") cls.push("is-answered");
-            if (idx === sess.currentIdx) cls.push("is-current");
             if (sess.flagged.has(item.id)) cls.push("is-flagged");
+            if (idx === sess.currentIdx) cls.push("is-current");
             return el(
               "button",
               {
@@ -991,18 +1121,22 @@ function renderExam() {
 
   const hint = el("p", {
     className: "shortcut-hint hide-mobile",
-    textContent: "Keys: 1 to 4 or A to D select an option, Arrow keys move, Enter advances, F flags.",
+    textContent: "Keyboard: 1–4 or A–D to answer · Arrow keys to move · Enter for next · F to flag",
   });
 
   return el(
     "section",
     { "aria-label": "Active practice test" },
-    examBar,
-    progress,
-    finishBanner,
-    el("div", { className: "question-sheet" }, promptEl, optionsList, feedbackBox),
-    controls,
-    navigator,
+    el(
+      "div",
+      { className: "exam-card" },
+      examBar,
+      progress,
+      finishBanner,
+      el("div", { className: "question-sheet" }, promptEl, optionsList, feedbackBox),
+      controls,
+      navigator
+    ),
     hint
   );
 }
