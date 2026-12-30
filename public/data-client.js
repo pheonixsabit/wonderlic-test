@@ -2,6 +2,7 @@ import { FIREBASE_CONFIG, isFirebaseConfigured } from "./firebase-config.js";
 import { SAMPLE_QUESTIONS } from "./sample-bank.js";
 
 const packCache = new Map();
+const usedPackIds = new Set();
 let dbPromise = null;
 let fsModulePromise = null;
 
@@ -31,6 +32,27 @@ function buildLocalCatalog() {
     packIds: ["pack_001"],
     categories,
   };
+}
+
+function shuffleIds(list) {
+  const arr = [...list];
+  for (let i = arr.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [arr[i], arr[j]] = [arr[j], arr[i]];
+  }
+  return arr;
+}
+
+function pickRandomPackIds(allPackIds, count) {
+  if (allPackIds.length <= count) return shuffleIds(allPackIds);
+  let unseen = allPackIds.filter((id) => !usedPackIds.has(id));
+  if (unseen.length < count) {
+    usedPackIds.clear();
+    unseen = [...allPackIds];
+  }
+  const picked = shuffleIds(unseen).slice(0, count);
+  for (const id of picked) usedPackIds.add(id);
+  return picked;
 }
 
 export async function loadCatalog() {
@@ -76,4 +98,39 @@ export async function loadExamPack(packId) {
   };
   packCache.set(packId, pack);
   return pack;
+}
+
+export async function loadRandomPool(catalog, desiredCount, categoryFilter) {
+  const allPackIds = Array.isArray(catalog?.packIds) ? catalog.packIds : [];
+  if (allPackIds.length <= 1 || !isFirebaseConfigured()) {
+    const pack = await loadExamPack(allPackIds[0] || "pack_001");
+    const qs = categoryFilter === "all"
+      ? pack.questions
+      : pack.questions.filter((q) => q.c === categoryFilter);
+    return qs.map((q) => ({ ...q, o: [...q.o] }));
+  }
+
+  // Pull 3 random packs for mixed exams (keeps reads low while randomizing across the full bank).
+  // For single-category drills, pull additional random packs until enough items are gathered (cap 6).
+  const initialCount = Math.min(allPackIds.length, categoryFilter === "all" ? 3 : 4);
+  const maxPacks = Math.min(allPackIds.length, categoryFilter === "all" ? 3 : 6);
+  const orderedIds = pickRandomPackIds(allPackIds, maxPacks);
+
+  const seen = new Set();
+  const pool = [];
+
+  for (let i = 0; i < orderedIds.length; i++) {
+    const pack = await loadExamPack(orderedIds[i]);
+    for (const q of pack.questions) {
+      if (seen.has(q.id)) continue;
+      if (categoryFilter === "all" || q.c === categoryFilter) {
+        seen.add(q.id);
+        pool.push({ ...q, o: [...q.o] });
+      }
+    }
+    if (i + 1 >= initialCount && pool.length >= desiredCount) {
+      break;
+    }
+  }
+  return pool;
 }

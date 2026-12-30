@@ -369,6 +369,72 @@
   color: var(--color-ink);
 }
 
+/* Selection summary inside launcher */
+.selection-note {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.selection-copy {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin: 0;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+}
+
+/* Live category question totals */
+.category-totals {
+  margin-top: var(--space-xl);
+  padding-top: var(--space-lg);
+  border-top: var(--rule-hair) solid var(--color-rule);
+}
+
+.category-totals-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-md);
+}
+
+.category-totals-head .section-heading {
+  margin-bottom: 0;
+}
+
+.totals-sum {
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-ink-2);
+}
+
+.cat-count-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: var(--space-md) var(--space-lg);
+}
+
+.cat-count-item dt {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  margin-bottom: var(--space-2xs);
+}
+
+.cat-count-item dd {
+  margin: 0;
+  font-family: var(--font-outlier);
+  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xl);
+  font-weight: 500;
+  color: var(--color-ink);
+}
+
 /* Hairline test rules strip */
 .rules-strip {
   display: grid;

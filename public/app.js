@@ -1,4 +1,4 @@
-import { loadCatalog, loadExamPack } from "./data-client.js";
+import { loadCatalog, loadRandomPool } from "./data-client.js";
 
 const HISTORY_KEY = "wonderlic_practice_history_v1";
 const OPTION_LETTERS = ["A", "B", "C", "D", "E", "F"];
@@ -61,7 +61,7 @@ const state = {
 
   mode: "full",
   selectedCategory: "all",
-  selectedPackId: "pack_001",
+  lastQuestionIds: new Set(),
 
   // Active exam state
   session: null,
@@ -207,16 +207,112 @@ function computePlannedSeconds(count) {
   return Math.round(count * modeCfg.secondsPerQuestion);
 }
 
+const FIXED_OPTION_SETS = new Set([
+  "true|false",
+  "false|true",
+  "yes|no",
+  "no|yes",
+  "identical|different",
+  "different|identical",
+  "true|false|not certain",
+  "similar|contradictory|neither",
+  "similar meanings|opposite meanings|neither similar nor opposite meanings",
+]);
+
+function shuffleQuestionOptions(q) {
+  const sig = q.o.map((x) => String(x).trim().toLowerCase()).join("|");
+  if (q.o.length < 3 || FIXED_OPTION_SETS.has(sig)) {
+    return { ...q, o: [...q.o] };
+  }
+  const indexed = q.o.map((text, idx) => ({ text, isCorrect: idx === q.a }));
+  const shuffled = shuffleArray(indexed);
+  return {
+    ...q,
+    o: shuffled.map((x) => x.text),
+    a: shuffled.findIndex((x) => x.isCorrect),
+  };
+}
+
+function drawStratifiedRandomQuestions(pool, targetCount, categoryWeights, avoidIds) {
+  const byCat = new Map();
+  for (const q of pool) {
+    if (!byCat.has(q.c)) byCat.set(q.c, []);
+    byCat.get(q.c).push(q);
+  }
+  const cats = [...byCat.keys()].sort();
+  if (cats.length === 0) return [];
+
+  // Prioritize unseen questions (not in previous test), each shuffled randomly
+  for (const c of cats) {
+    const bucket = byCat.get(c);
+    const fresh = shuffleArray(bucket.filter((q) => !avoidIds.has(q.id)));
+    const prev = shuffleArray(bucket.filter((q) => avoidIds.has(q.id)));
+    byCat.set(c, [...fresh, ...prev]);
+  }
+
+  const desiredTotal = Math.min(targetCount, pool.length);
+  const weightSum = cats.reduce((acc, c) => acc + (categoryWeights?.[c] || byCat.get(c).length), 0);
+
+  // Largest-remainder apportionment with >= 1 floor per available category
+  const quotas = {};
+  const remainders = [];
+  let assigned = 0;
+
+  for (const c of cats) {
+    const avail = byCat.get(c).length;
+    const w = categoryWeights?.[c] || avail;
+    const exact = (w / weightSum) * desiredTotal;
+    let base = Math.min(avail, Math.floor(exact));
+    if (desiredTotal >= cats.length && base === 0 && avail > 0) base = 1;
+    quotas[c] = base;
+    assigned += base;
+    remainders.push({ c, rem: exact - Math.floor(exact) });
+  }
+
+  // Trim if floor pushed slightly over desiredTotal
+  if (assigned > desiredTotal) {
+    const sortedDesc = [...cats].sort((a, b) => quotas[b] - quotas[a]);
+    let idx = 0;
+    while (assigned > desiredTotal) {
+      const c = sortedDesc[idx % sortedDesc.length];
+      if (quotas[c] > 1) {
+        quotas[c] -= 1;
+        assigned -= 1;
+      }
+      idx += 1;
+      if (idx > cats.length * 4) break;
+    }
+  }
+
+  // Distribute remaining slots by largest remainder where bucket still has room
+  remainders.sort((a, b) => b.rem - a.rem);
+  while (assigned < desiredTotal) {
+    let progressed = false;
+    for (const entry of remainders) {
+      if (assigned >= desiredTotal) break;
+      const avail = byCat.get(entry.c).length;
+      if (quotas[entry.c] < avail) {
+        quotas[entry.c] += 1;
+        assigned += 1;
+        progressed = true;
+      }
+    }
+    if (!progressed) break;
+  }
+
+  const picked = [];
+  for (const c of cats) {
+    picked.push(...byCat.get(c).slice(0, quotas[c]));
+  }
+  return picked.map(shuffleQuestionOptions);
+}
+
 async function initCatalog() {
   state.catalogLoading = true;
   state.catalogError = null;
   render();
   try {
-    const cat = await loadCatalog();
-    state.catalog = cat;
-    if (cat.packIds.length > 0 && !cat.packIds.includes(state.selectedPackId)) {
-      state.selectedPackId = cat.packIds[0];
-    }
+    state.catalog = await loadCatalog();
     state.catalogLoading = false;
   } catch (err) {
     state.catalogError = err?.message || "Unable to load practice sets right now.";
@@ -282,35 +378,30 @@ async function startSession() {
   render();
 
   try {
-    const packIds = state.catalog.packIds;
-    let pool = [];
-    if (state.selectedCategory === "all") {
-      const pack = await loadExamPack(state.selectedPackId || packIds[0]);
-      pool = [...pack.questions];
-    } else {
-      // Load selected pack first; if we need more items in a category, pull additional packs
-      const orderedIds = [
-        state.selectedPackId,
-        ...packIds.filter((id) => id !== state.selectedPackId),
-      ];
-      for (const pid of orderedIds) {
-        const pack = await loadExamPack(pid);
-        pool.push(...pack.questions.filter((q) => q.c === state.selectedCategory));
-        if (pool.length >= MODES[state.mode].defaultLimit) break;
-      }
-    }
+    const limit = MODES[state.mode].defaultLimit;
+    const pool = await loadRandomPool(state.catalog, limit, state.selectedCategory);
 
     if (pool.length === 0) {
       throw new Error("No questions matched that selection. Try choosing all categories.");
     }
 
-    const limit = MODES[state.mode].defaultLimit;
-    let chosen = pool;
-    if (state.mode === "sprint" || state.mode === "drill") {
-      chosen = shuffleArray(pool).slice(0, limit);
+    let chosen;
+    if (state.selectedCategory === "all") {
+      chosen = drawStratifiedRandomQuestions(pool, limit, state.catalog.categories, state.lastQuestionIds);
     } else {
-      chosen = pool.slice(0, limit);
+      const fresh = shuffleArray(pool.filter((q) => !state.lastQuestionIds.has(q.id)));
+      const prev = shuffleArray(pool.filter((q) => state.lastQuestionIds.has(q.id)));
+      chosen = [...fresh, ...prev].slice(0, limit).map(shuffleQuestionOptions);
     }
+
+    // Timed Test ramps difficulty from L1 to L5; shorter drills stay fully shuffled
+    if (state.mode === "full") {
+      chosen = shuffleArray(chosen).sort((a, b) => (a.d || 3) - (b.d || 3));
+    } else {
+      chosen = shuffleArray(chosen);
+    }
+
+    state.lastQuestionIds = new Set(chosen.map((q) => q.id));
 
     const label = state.selectedCategory === "all"
       ? MODES[state.mode].label
@@ -503,7 +594,7 @@ function renderLauncher() {
     )
   );
 
-  const availableCats = Object.keys(cat.categories).sort();
+  const availableCats = Object.keys(cat.categories).sort((a, b) => (cat.categories[b] || 0) - (cat.categories[a] || 0) || a.localeCompare(b));
   const catSelect = el(
     "select",
     {
@@ -516,35 +607,26 @@ function renderLauncher() {
         render();
       },
     },
-    el("option", { value: "all", selected: state.selectedCategory === "all", textContent: "All categories" }),
+    el("option", { value: "all", selected: state.selectedCategory === "all", textContent: `All categories (${cat.totalVerified.toLocaleString()} total)` }),
     ...availableCats.map((c) =>
       el("option", {
         value: c,
         selected: state.selectedCategory === c,
-        textContent: `${catLabel(c)} (${cat.categories[c]})`,
+        textContent: `${catLabel(c)} (${(cat.categories[c] || 0).toLocaleString()})`,
       })
     )
   );
 
-  const packSelect = el(
-    "select",
-    {
-      id: "pack-select",
-      className: "field-select",
-      value: state.selectedPackId,
-      disabled: cat.packIds.length <= 1,
-      onChange: (e) => {
-        state.selectedPackId = e.target.value;
-        render();
-      },
-    },
-    ...cat.packIds.map((pid, idx) =>
-      el("option", {
-        value: pid,
-        selected: state.selectedPackId === pid,
-        textContent: cat.packIds.length === 1 ? "Starter Practice Set" : packLabel(pid, idx),
-      })
-    )
+  const selectionNote = el(
+    "div",
+    { className: "selection-note" },
+    el("span", { className: "config-label", textContent: "Selection" }),
+    el("p", {
+      className: "selection-copy",
+      textContent: state.selectedCategory === "all"
+        ? "Pulls fresh random questions from every category on each new test."
+        : `Pulls fresh random ${catLabel(state.selectedCategory).toLowerCase()} questions on each new test.`,
+    })
   );
 
   const plannedCount = computePlannedCount();
@@ -553,7 +635,7 @@ function renderLauncher() {
     "div",
     { className: "launcher-summary" },
     el("strong", { textContent: String(plannedCount) }),
-    plannedCount === 1 ? " question · " : " questions · ",
+    plannedCount === 1 ? " question, " : " questions, ",
     el("strong", { textContent: plannedSecs > 0 ? formatClock(plannedSecs) : "Untimed" })
   );
 
@@ -582,12 +664,7 @@ function renderLauncher() {
         el("label", { className: "config-label", for: "category-select", textContent: "Category" }),
         catSelect
       ),
-      el(
-        "div",
-        {},
-        el("label", { className: "config-label", for: "pack-select", textContent: "Practice set" }),
-        packSelect
-      )
+      selectionNote
     ),
     el(
       "div",
@@ -606,6 +683,29 @@ function renderLauncher() {
     )
   );
 
+  const totalsSection = el(
+    "section",
+    { className: "category-totals", "aria-label": "Questions by category" },
+    el(
+      "div",
+      { className: "category-totals-head" },
+      el("h2", { className: "section-heading", textContent: "Questions by category" }),
+      el("span", { className: "totals-sum", textContent: `${cat.totalVerified.toLocaleString()} total` })
+    ),
+    el(
+      "dl",
+      { className: "cat-count-grid" },
+      ...availableCats.map((c) =>
+        el(
+          "div",
+          { className: "cat-count-item" },
+          el("dt", { textContent: catLabel(c) }),
+          el("dd", { textContent: (cat.categories[c] || 0).toLocaleString() })
+        )
+      )
+    )
+  );
+
   const rules = el(
     "dl",
     { className: "rules-strip" },
@@ -614,7 +714,7 @@ function renderLauncher() {
     el("div", {}, el("dt", { textContent: "Keyboard ready" }), el("dd", { textContent: "Press 1 to 4 (or A to D) to pick, Enter to advance, and F to flag." }))
   );
 
-  return el("div", {}, head, tray, rules);
+  return el("div", {}, head, tray, totalsSection, rules);
 }
 
 function renderExam() {
