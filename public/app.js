@@ -116,6 +116,8 @@ function svgIcon(name, cls = "ui-icon") {
     arrowRight: ['<line x1="5" y1="12" x2="19" y2="12"/>', '<polyline points="12 5 19 12 12 19"/>'],
     check: ['<polyline points="20 6 9 17 4 12"/>'],
     info: ['<circle cx="12" cy="12" r="9"/>', '<line x1="12" y1="16" x2="12" y2="12"/>', '<line x1="12" y1="8" x2="12.01" y2="8"/>'],
+    volume: ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>', '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>', '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'],
+    volumeOff: ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>', '<line x1="23" y1="9" x2="17" y2="15"/>', '<line x1="17" y1="9" x2="23" y2="15"/>'],
   };
   svg.innerHTML = (paths[name] || paths.info).join("");
   return svg;
@@ -142,6 +144,9 @@ const state = {
   // Active exam state
   session: null,
   timerId: null,
+  finalPingId: null,
+  audioCtx: null,
+  soundEnabled: true,
   questionStartedAt: 0,
   showFinishConfirm: false,
   showNavigator: false,
@@ -266,10 +271,89 @@ function saveSeenQuestionIds(idSet) {
   }
 }
 
+function stopFinalPings() {
+  if (state.finalPingId !== null) {
+    clearInterval(state.finalPingId);
+    state.finalPingId = null;
+  }
+}
+
 function stopTimer() {
+  stopFinalPings();
   if (state.timerId !== null) {
     clearInterval(state.timerId);
     state.timerId = null;
+  }
+}
+
+function ensureAudioContext() {
+  if (!state.soundEnabled) return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!state.audioCtx) {
+    try {
+      state.audioCtx = new AudioCtx();
+    } catch {
+      return null;
+    }
+  }
+  if (state.audioCtx.state === "suspended") {
+    state.audioCtx.resume().catch(() => {});
+  }
+  return state.audioCtx;
+}
+
+function playPing(freq = 660, duration = 0.16, volume = 0.12) {
+  if (!state.soundEnabled) return;
+  const ctx = ensureAudioContext();
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  } catch {
+    // Ignore audio errors cleanly
+  }
+}
+
+function handleTimerReminder(secsRemaining, limitSec) {
+  if (!limitSec || limitSec <= 15) return;
+  const sess = state.session;
+  if (!sess) return;
+
+  // One gentle ping at 15 seconds remaining
+  if (secsRemaining === 15 && !sess.pinged15) {
+    sess.pinged15 = true;
+    playPing(660, 0.22, 0.14);
+    return;
+  }
+
+  // Countdown tick at 5, 4, 3 seconds remaining
+  if (secsRemaining <= 5 && secsRemaining >= 3 && !sess.pingedSecs.has(secsRemaining)) {
+    sess.pingedSecs.add(secsRemaining);
+    playPing(784, 0.12, 0.14);
+    return;
+  }
+
+  // Constant rapid pinging during the final 2 seconds (2s .. 0s)
+  if (secsRemaining <= 2 && secsRemaining > 0 && state.finalPingId === null) {
+    playPing(988, 0.09, 0.15);
+    state.finalPingId = setInterval(() => {
+      if (!state.session || state.session.timeRemainingSec <= 0) {
+        stopFinalPings();
+        return;
+      }
+      playPing(988, 0.09, 0.15);
+    }, 260);
   }
 }
 
@@ -455,6 +539,7 @@ async function startCustomQuestions(questions, modeId, label) {
     ? (modeId === "full" && count === 50 ? 720 : Math.round(count * modeCfg.secondsPerQuestion))
     : 0;
   stopTimer();
+  ensureAudioContext();
   state.session = {
     mode: modeId,
     label,
@@ -464,6 +549,8 @@ async function startCustomQuestions(questions, modeId, label) {
     answers: {},
     flagged: new Set(),
     times: {},
+    pinged15: false,
+    pingedSecs: new Set(),
     timeLimitSec,
     timeRemainingSec: timeLimitSec,
     startedAt: Date.now(),
@@ -479,6 +566,7 @@ async function startCustomQuestions(questions, modeId, label) {
         return;
       }
       state.session.timeRemainingSec = Math.max(0, state.session.timeRemainingSec - 1);
+      handleTimerReminder(state.session.timeRemainingSec, state.session.timeLimitSec);
       const pill = document.getElementById("exam-timer-text");
       const wrap = document.getElementById("exam-timer");
       const formatted = formatClock(state.session.timeRemainingSec);
@@ -940,6 +1028,25 @@ function renderExam() {
             el("span", { id: "exam-timer-text", textContent: formatClock(sess.timeRemainingSec) })
           )
         : el("span", { className: "cat-tag", textContent: "Untimed" }),
+      sess.timeLimitSec > 0
+        ? el(
+            "button",
+            {
+              type: "button",
+              className: "btn btn-ghost",
+              title: state.soundEnabled ? "Mute timer reminder" : "Unmute timer reminder",
+              "aria-label": state.soundEnabled ? "Mute timer reminder" : "Unmute timer reminder",
+              "aria-pressed": String(!state.soundEnabled),
+              onClick: () => {
+                state.soundEnabled = !state.soundEnabled;
+                if (!state.soundEnabled) stopFinalPings();
+                else ensureAudioContext();
+                render();
+              },
+            },
+            svgIcon(state.soundEnabled ? "volume" : "volumeOff", "ui-icon-sm")
+          )
+        : null,
       el(
         "button",
         {
