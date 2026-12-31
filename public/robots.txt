@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://pheonixsabit.github.io/wonderlic-test/sitemap.xml

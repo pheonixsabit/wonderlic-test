@@ -1,0 +1,21 @@
+{
+  "name": "Wonderlic Practice Test",
+  "short_name": "Wonderlic",
+  "description": "Free timed 50-question Wonderlic cognitive ability practice tests with instant scoring and explanations.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f7f5ef",
+  "theme_color": "#2f7a5a",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    },
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    }
+  ]
+}

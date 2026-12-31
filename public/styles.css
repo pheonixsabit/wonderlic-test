@@ -1289,6 +1289,13 @@ body {
   color: var(--color-muted);
 }
 
+.footer-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
 .footer-link {
   color: var(--color-ink-2);
   font-family: var(--font-body);
@@ -1558,6 +1565,307 @@ body {
   line-height: 1.45;
 }
 
+/* Study guides, FAQ & SEO content sections */
+.seo-guide {
+  margin-top: var(--space-2xl);
+  padding-top: var(--space-xl);
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xl);
+}
+
+.guide-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.guide-block h2 {
+  font-size: clamp(1.28rem, 2.2vw, 1.55rem);
+  max-width: 34ch;
+  color: var(--color-ink);
+}
+
+.guide-lead {
+  color: var(--color-ink-2);
+  font-size: var(--text-md);
+  line-height: 1.6;
+  max-width: 68ch;
+}
+
+.guide-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.guide-grid-two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.guide-card {
+  padding: 18px 20px;
+  border-radius: 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 2px 10px -6px oklch(28% 0.04 165 / 0.14);
+}
+
+.guide-card h3 {
+  font-size: 1rem;
+  margin-bottom: 6px;
+  color: var(--color-ink);
+}
+
+.guide-card p {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  line-height: 1.5;
+  max-width: none;
+}
+
+.guide-table {
+  margin-bottom: 0;
+}
+
+.guide-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.guide-inline-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-accent-deep);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in oklab, var(--color-accent) 45%, transparent);
+  text-underline-offset: 3px;
+}
+
+.guide-inline-link:hover {
+  color: var(--color-ink);
+  text-decoration-color: var(--color-accent);
+}
+
+/* Accessible FAQ accordions */
+.faq-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.faq-item {
+  border-radius: 14px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+
+.faq-item summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px 20px;
+  font-weight: 500;
+  font-size: var(--text-md);
+  color: var(--color-ink);
+  cursor: pointer;
+}
+
+.faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-item summary::after {
+  content: "+";
+  font-family: var(--font-outlier);
+  font-size: 1.15rem;
+  color: var(--color-accent-deep);
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.faq-item[open] summary::after {
+  content: "−";
+}
+
+.faq-item summary:hover {
+  background: var(--surface-soft);
+}
+
+.faq-item p {
+  padding: 0 20px 18px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+  line-height: 1.6;
+  max-width: 68ch;
+}
+
+/* Static guide page shared layout */
+.breadcrumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: var(--space-md);
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+
+.breadcrumb a {
+  color: var(--color-accent-deep);
+  text-decoration: none;
+}
+
+.breadcrumb a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sample-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-bottom: var(--space-xl);
+}
+
+.sample-card {
+  padding: 22px 24px;
+  border-radius: 16px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 4px 16px -12px oklch(28% 0.04 165 / 0.14);
+}
+
+.sample-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.sample-question {
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--color-ink);
+  line-height: 1.5;
+  margin-bottom: 14px;
+  white-space: pre-line;
+  max-width: 68ch;
+}
+
+.sample-question.is-clerical {
+  font-family: var(--font-outlier);
+  font-size: 0.96rem;
+  line-height: 1.75;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--color-paper-2);
+  border: 1px solid var(--border-subtle);
+}
+
+.sample-options {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 14px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sample-options li {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-subtle);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+
+.sample-options .opt-letter {
+  font-family: var(--font-outlier);
+  font-weight: 500;
+  color: var(--color-accent-deep);
+  margin-right: 8px;
+}
+
+.sample-answer {
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border-subtle);
+}
+
+.sample-answer summary {
+  list-style: none;
+  padding: 10px 14px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--color-accent-deep);
+  cursor: pointer;
+}
+
+.sample-answer summary::-webkit-details-marker {
+  display: none;
+}
+
+.sample-answer[open] summary {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.sample-answer p {
+  padding: 12px 14px;
+  font-size: var(--text-sm);
+  color: var(--color-ink-2);
+  line-height: 1.55;
+  max-width: 68ch;
+}
+
+.cta-band {
+  margin-top: var(--space-xl);
+  padding: 26px 28px;
+  border-radius: 18px;
+  background: linear-gradient(155deg, color-mix(in oklab, var(--color-accent-soft) 52%, #ffffff), #ffffff 88%);
+  border: 1px solid color-mix(in oklab, var(--color-accent) 28%, transparent);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-md);
+}
+
+.cta-band h2 {
+  font-size: 1.25rem;
+  margin-bottom: 4px;
+}
+
+.cta-band p {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  max-width: 52ch;
+}
+
+.cta-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.note-disclaimer {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  line-height: 1.5;
+  max-width: 68ch;
+}
+
 /* Responsive adjustments */
 @media (max-width: 48rem) {
   .topbar-inner,
@@ -1567,7 +1875,9 @@ body {
   }
 
   .tray,
-  .exam-card {
+  .exam-card,
+  .sample-card,
+  .cta-band {
     padding: 20px 18px;
     border-radius: 16px;
   }
@@ -1575,7 +1885,9 @@ body {
   .mode-grid,
   .config-row,
   .rules-strip,
-  .options-list.is-two-col {
+  .options-list.is-two-col,
+  .guide-grid-two,
+  .sample-options {
     grid-template-columns: minmax(0, 1fr);
   }
 

@@ -184,11 +184,20 @@ const state = {
 };
 
 const root = document.getElementById("app-root");
+const seoGuide = document.getElementById("seo-guide");
 const navPractice = document.getElementById("nav-practice");
 const navHistory = document.getElementById("nav-history");
 const navSupport = document.getElementById("nav-support");
 const navReleases = document.getElementById("nav-releases");
 const sessionPill = document.getElementById("session-pill");
+
+const ROUTE_TITLES = {
+  practice: "Free Wonderlic Practice Test — 50 Timed Questions in 12 Minutes",
+  exam: "Exam in Progress — Wonderlic Practice Test",
+  results: "Test Results — Wonderlic Practice Test",
+  history: "Attempt History — Wonderlic Practice Test",
+  releases: "Release Notes — Wonderlic Practice Test",
+};
 
 function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
@@ -1730,6 +1739,8 @@ function renderSupportModal() {
 
 function render() {
   updateHeader();
+  document.title = ROUTE_TITLES[state.route] || ROUTE_TITLES.practice;
+  if (seoGuide) seoGuide.hidden = state.route !== "practice";
   let view;
   if (state.route === "history") view = renderHistory();
   else if (state.route === "releases") view = renderReleases();
