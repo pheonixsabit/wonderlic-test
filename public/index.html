@@ -123,6 +123,7 @@
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
   <div class="app-shell">
     <header class="topbar">
       <div class="topbar-inner">
@@ -151,31 +152,37 @@
       </div>
     </header>
 
-    <main class="workspace">
-      <div id="app-root">
-        <div class="view-head">
-          <h1>Wonderlic practice test</h1>
-          <p>Sharpen mental speed across verbal, math, logic, clerical, and spatial questions.</p>
+    <main id="main-content" class="workspace" tabindex="-1">
+      <div id="practice">
+        <div id="history">
+          <div id="releases">
+            <div id="app-root">
+              <div class="view-head">
+                <h1>Wonderlic practice test</h1>
+                <p>Sharpen mental speed across verbal, math, logic, clerical, and spatial questions.</p>
+              </div>
+              <dl class="rules-strip">
+                <div>
+                  <dt>No calculator</dt>
+                  <dd>Use scratch paper and mental math to match real exam pace.</dd>
+                </div>
+                <div>
+                  <dt>No guessing penalty</dt>
+                  <dd>Only correct answers count, so answer every question before time runs out.</dd>
+                </div>
+                <div>
+                  <dt>Keyboard ready</dt>
+                  <dd>Press 1 to 4 (or A to D) to pick, Enter to advance, and F to flag.</dd>
+                </div>
+              </dl>
+              <noscript>
+                <div class="banner" style="margin-top: var(--space-lg);">
+                  <span><strong>JavaScript required.</strong> Enable JavaScript in your browser to run the interactive practice timer and scoring.</span>
+                </div>
+              </noscript>
+            </div>
+          </div>
         </div>
-        <dl class="rules-strip">
-          <div>
-            <dt>No calculator</dt>
-            <dd>Use scratch paper and mental math to match real exam pace.</dd>
-          </div>
-          <div>
-            <dt>No guessing penalty</dt>
-            <dd>Only correct answers count, so answer every question before time runs out.</dd>
-          </div>
-          <div>
-            <dt>Keyboard ready</dt>
-            <dd>Press 1 to 4 (or A to D) to pick, Enter to advance, and F to flag.</dd>
-          </div>
-        </dl>
-        <noscript>
-          <div class="banner" style="margin-top: var(--space-lg);">
-            <span><strong>JavaScript required.</strong> Enable JavaScript in your browser to run the interactive practice timer and scoring.</span>
-          </div>
-        </noscript>
       </div>
 
       <section id="seo-guide" class="seo-guide" aria-labelledby="guide-heading">
