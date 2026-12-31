@@ -1,4 +1,5 @@
 import { loadCatalog, loadRandomPool } from "./data-client.js";
+import { SUPPORT_CONFIG } from "./support-config.js";
 
 const HISTORY_KEY = "wonderlic_practice_history_v1";
 const LAST_IDS_KEY = "wonderlic_last_question_ids_v1";
@@ -131,6 +132,10 @@ function svgIcon(name, cls = "ui-icon") {
     info: ['<circle cx="12" cy="12" r="9"/>', '<line x1="12" y1="16" x2="12" y2="12"/>', '<line x1="12" y1="8" x2="12.01" y2="8"/>'],
     volume: ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>', '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>', '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'],
     volumeOff: ['<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>', '<line x1="23" y1="9" x2="17" y2="15"/>', '<line x1="17" y1="9" x2="23" y2="15"/>'],
+    heart: ['<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>'],
+    close: ['<line x1="18" y1="6" x2="6" y2="18"/>', '<line x1="6" y1="6" x2="18" y2="18"/>'],
+    copy: ['<rect x="9" y="9" width="13" height="13" rx="2"/>', '<path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'],
+    qr: ['<rect x="3" y="3" width="7" height="7" rx="1"/>', '<rect x="14" y="3" width="7" height="7" rx="1"/>', '<rect x="3" y="14" width="7" height="7" rx="1"/>', '<path d="M14 14h3v3h-3zM20 14v3h-3M14 20h7"/>'],
   };
   svg.innerHTML = (paths[name] || paths.info).join("");
   return svg;
@@ -170,11 +175,18 @@ const state = {
   lastResult: null,
   reviewFilter: "all",
   confirmClearHistory: false,
+
+  // Support modal state
+  showSupportModal: false,
+  selectedSupportAmount: "Any amount",
+  supportCopied: false,
+  supportQrMissing: false,
 };
 
 const root = document.getElementById("app-root");
 const navPractice = document.getElementById("nav-practice");
 const navHistory = document.getElementById("nav-history");
+const navSupport = document.getElementById("nav-support");
 const navReleases = document.getElementById("nav-releases");
 const sessionPill = document.getElementById("session-pill");
 
@@ -1559,6 +1571,163 @@ function renderReleases() {
   return el("div", {}, head, ...entries, backBtn);
 }
 
+function renderSupportModal() {
+  const existing = document.getElementById("support-modal-backdrop");
+  if (!state.showSupportModal) {
+    if (existing) existing.remove();
+    if (navSupport) navSupport.setAttribute("aria-expanded", "false");
+    return;
+  }
+  if (navSupport) navSupport.setAttribute("aria-expanded", "true");
+
+  const closeModal = () => {
+    state.showSupportModal = false;
+    state.supportCopied = false;
+    renderSupportModal();
+  };
+
+  const amountChips = (SUPPORT_CONFIG.suggestedAmounts || ["৳50", "৳100", "৳200", "Any amount"]).map((amt) =>
+    el(
+      "button",
+      {
+        type: "button",
+        className: "support-chip",
+        "aria-pressed": String(state.selectedSupportAmount === amt),
+        onClick: () => {
+          state.selectedSupportAmount = amt;
+          renderSupportModal();
+        },
+      },
+      amt
+    )
+  );
+
+  const qrContent = state.supportQrMissing
+    ? el(
+        "div",
+        { className: "qr-placeholder" },
+        svgIcon("qr", "qr-placeholder-icon"),
+        el("strong", { textContent: "Bangla QR coming soon" }),
+        el("span", { textContent: "Save your QR image as public/bangla-qr.png to display it here." })
+      )
+    : el("img", {
+        src: SUPPORT_CONFIG.qrImageUrl,
+        alt: `Bangla QR code for ${SUPPORT_CONFIG.recipientName}`,
+        className: "qr-image",
+        onError: () => {
+          state.supportQrMissing = true;
+          renderSupportModal();
+        },
+      });
+
+  const walletRow = SUPPORT_CONFIG.walletNumber
+    ? el(
+        "div",
+        { className: "wallet-copy-row" },
+        el(
+          "div",
+          { className: "wallet-info" },
+          el("span", { className: "wallet-label", textContent: SUPPORT_CONFIG.provider }),
+          el("strong", { className: "wallet-number", textContent: SUPPORT_CONFIG.walletNumber })
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            className: "btn",
+            onClick: async () => {
+              try {
+                await navigator.clipboard.writeText(SUPPORT_CONFIG.walletNumber);
+                state.supportCopied = true;
+                renderSupportModal();
+                setTimeout(() => {
+                  state.supportCopied = false;
+                  renderSupportModal();
+                }, 1800);
+              } catch {
+                // Ignore clipboard errors cleanly
+              }
+            },
+          },
+          svgIcon(state.supportCopied ? "check" : "copy", "ui-icon-sm"),
+          state.supportCopied ? "Copied" : "Copy"
+        )
+      )
+    : null;
+
+  const modal = el(
+    "div",
+    {
+      id: "support-modal-backdrop",
+      className: "modal-backdrop",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-labelledby": "support-modal-title",
+      onClick: (e) => {
+        if (e.target === e.currentTarget) closeModal();
+      },
+    },
+    el(
+      "div",
+      { className: "modal-card" },
+      el(
+        "div",
+        { className: "modal-head" },
+        el(
+          "div",
+          {},
+          el(
+            "div",
+            { className: "support-eyebrow" },
+            svgIcon("heart", "ui-icon-sm"),
+            el("span", { textContent: "Support via Bangla QR" })
+          ),
+          el("h2", { id: "support-modal-title", textContent: "Support this free project" })
+        ),
+        el(
+          "button",
+          {
+            type: "button",
+            className: "modal-close-btn",
+            "aria-label": "Close support dialog",
+            onClick: closeModal,
+          },
+          svgIcon("close", "ui-icon")
+        )
+      ),
+      el("p", {
+        className: "modal-copy",
+        textContent: "If this practice test helped you prepare, any small contribution — starting from any amount — helps keep it free and ad-free.",
+      }),
+      el(
+        "div",
+        { className: "support-amounts", role: "group", "aria-label": "Suggested amount" },
+        ...amountChips
+      ),
+      el(
+        "div",
+        { className: "qr-frame" },
+        el("div", { className: "qr-brand-bar" }, el("span", { className: "qr-badge", textContent: "Bangla QR" }), el("span", { className: "qr-recipient", textContent: SUPPORT_CONFIG.recipientName })),
+        qrContent,
+        el("p", {
+          className: "qr-note",
+          textContent: state.selectedSupportAmount === "Any amount"
+            ? "Scan with your app and enter any amount you wish."
+            : `Scan with your app and enter ${state.selectedSupportAmount} (or any amount you wish).`,
+        })
+      ),
+      walletRow,
+      el("p", {
+        className: "support-apps",
+        textContent: "Works with bKash, Nagad, Rocket, Upay, and any Bangla QR-enabled bank app in Bangladesh.",
+      })
+    )
+  );
+
+  if (existing) existing.replaceWith(modal);
+  else document.body.append(modal);
+}
+
 function render() {
   updateHeader();
   let view;
@@ -1568,6 +1737,16 @@ function render() {
   else if (state.route === "results") view = renderResults();
   else view = renderLauncher();
   root.replaceChildren(view);
+  renderSupportModal();
+}
+
+if (navSupport) {
+  navSupport.addEventListener("click", () => {
+    state.showSupportModal = true;
+    state.supportQrMissing = false;
+    state.supportCopied = false;
+    renderSupportModal();
+  });
 }
 
 function syncRouteFromHash() {
@@ -1586,6 +1765,12 @@ function syncRouteFromHash() {
 window.addEventListener("hashchange", syncRouteFromHash);
 
 window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.showSupportModal) {
+    e.preventDefault();
+    state.showSupportModal = false;
+    renderSupportModal();
+    return;
+  }
   if (state.route !== "exam" || !state.session) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const tag = e.target?.tagName;
